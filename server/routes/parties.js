@@ -6,7 +6,8 @@ const { abandonner } = require('../services/fin-partie.js');
 const { etatPartie } = require('../services/etat-partie.js');
 const { trouverPartieParId, listerPartiesTerminees, listerPartiesEnCours } = require('../repository/parties.js');
 const { diffuserPartie } = require('../temps-reel/diffusion.js');
-const { trouverCadence } = require('../services/cadences.js');
+const { trouverCadence, CATEGORIES } = require('../services/cadences.js');
+const { ErreurApi } = require('../services/erreur-api.js');
 
 const router = express.Router();
 
@@ -34,8 +35,15 @@ router.post('/rejoindre', (req, res) => {
 });
 
 // L'historique : mes parties terminées, vues de mon côté (mon adversaire, ma couleur, mon Elo).
+// ?categorie=blitz ne garde que les parties de cette catégorie (#71) ; mon Elo est celui de la catégorie de chaque partie.
 router.get('/', (req, res) => {
-  const historique = listerPartiesTerminees(req.joueur.id).map((partie) => {
+  const { categorie } = req.query;
+  if (categorie !== undefined && !CATEGORIES.includes(categorie)) {
+    throw new ErreurApi(400, 'Catégorie inconnue : bullet, blitz, rapide ou quotidien.');
+  }
+  const parties = listerPartiesTerminees(req.joueur.id)
+    .filter((partie) => categorie === undefined || trouverCadence(partie.cadence).categorie === categorie);
+  const historique = parties.map((partie) => {
     const jeSuisBlanc = partie.blanc === req.joueur.id;
     const maCouleur = jeSuisBlanc ? 'blanc' : 'noir';
     let resultat = 'nulle';

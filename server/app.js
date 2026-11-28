@@ -6,6 +6,7 @@ const routesAuth = require('./routes/auth.js');
 const routesParties = require('./routes/parties.js');
 const { ErreurApi } = require('./services/erreur-api.js');
 const { CADENCES } = require('./services/cadences.js');
+const { classementsPublics } = require('./services/classements.js');
 
 const app = express();
 
@@ -24,8 +25,8 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', routesAuth);
 
 app.get('/api/moi', exigerConnexion, (req, res) => {
-  const { nom, elo } = req.joueur;
-  res.json({ nom, elo });
+  // les quatre classements (bullet, blitz, rapide, quotidien) pour l'en-tête et l'historique (#71)
+  res.json({ nom: req.joueur.nom, classements: classementsPublics(req.joueur.id) });
 });
 
 app.get('/api/cadences', (req, res) => {
