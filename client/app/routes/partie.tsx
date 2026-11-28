@@ -312,14 +312,20 @@ function BandeauJoueur({
   echeance?: number | null;
 }) {
   const avant = useRef(enLigne);
+  const horsLigneDepuis = useRef(0);
   const [revenu, setRevenu] = useState(false);
   useEffect(() => {
     const etaitHorsLigne = avant.current === false;
     avant.current = enLigne;
-    if (!etaitHorsLigne || !enLigne) return;
+    if (enLigne === false) horsLigneDepuis.current = Date.now();
+    const longtemps = Date.now() - horsLigneDepuis.current > 1000;
+    if (!etaitHorsLigne || !enLigne || !longtemps) return;
     setRevenu(true);
     const minuterie = setTimeout(() => setRevenu(false), 4000);
-    return () => clearTimeout(minuterie);
+    return () => {
+      clearTimeout(minuterie);
+      setRevenu(false);
+    };
   }, [enLigne]);
   return (
     <div className="flex w-full max-w-140 items-center justify-between">
