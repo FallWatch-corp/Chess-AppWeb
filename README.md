@@ -247,12 +247,21 @@ L'affichage de l'échiquier est confié à une autre bibliothèque, `react-chess
 
 **Le serveur est l'arbitre.** Le client ne décide jamais si un coup est légal.
 
-1. Le joueur dépose une pièce : le client envoie `POST /api/parties/:id/coups` avec `{ de: "e2", vers: "e4" }` (et `promotion: "q"` pour un pion qui arrive au bout).
+1. Le joueur dépose une pièce : le client envoie `POST /api/parties/:id/coups` avec `{ de: "e2", vers: "e4", numero: 0 }` (et `promotion: "q"` pour un pion qui arrive au bout). `numero` est le nombre de coups que le joueur voyait sur sa page quand il a joué.
 2. Le serveur (`server/services/coups.js`) relit la partie en base et recrée la position avec `new Chess(partie.fen)`. On repart toujours de la FEN en base, jamais de ce qu'envoie le client.
-3. Il vérifie, dans cet ordre : la partie existe (`404`), le joueur y participe (`403`), la partie est en cours (`409` « La partie est terminée. »), le coup est bien formé (`400`), c'est son tour avec `chess.turn()` (`409` « Ce n'est pas votre tour. »).
+3. Il vérifie, dans cet ordre : la partie existe (`404`), le joueur y participe (`403`), la partie est en cours (`409` « La partie est terminée. »), le coup est bien formé (`400`), `numero` est un entier positif (`400`) égal au nombre de coups en base (`409` « La position a changé, rechargez la partie. »), c'est son tour avec `chess.turn()` (`409` « Ce n'est pas votre tour. »).
 4. Il joue le coup avec `chess.move({ from, to, promotion })`. Si le coup est illégal, chess.js lance une exception et l'API répond `422` « Coup illégal. ».
 5. La nouvelle FEN (`chess.fen()`) et le coup en SAN sont enregistrés **dans une même transaction** (`server/repository/parties.js`, `enregistrerCoup`) : la ligne de `parties` est mise à jour et une ligne est ajoutée dans `coups`. Si l'un échoue, rien n'est enregistré.
 6. La mise à jour porte la condition `WHERE fen = <ancienne FEN>` : si deux coups arrivent en même temps sur la même position, un seul est accepté.
+
+### Deux actions en même temps
+
+Deux actions simultanées ne peuvent pas casser une partie (`server/tests/actions-simultanees.test.js`) :
+
+- **Coup sur une position périmée.** Avec deux onglets ouverts (permis, voir la présence), un joueur pourrait jouer dans un onglet qui n'a pas encore reçu le dernier coup. Le client envoie `numero` : si la partie a avancé depuis, le coup est refusé (`409`) au lieu d'être joué sur une position que le joueur n'a pas vue. `numero` est facultatif pour l'API, mais notre client l'envoie toujours.
+- **Deux coups en même temps.** Le `UPDATE ... WHERE fen = <ancienne FEN>` et l'ajout du coup sont dans la même transaction : le second coup ne trouve plus l'ancienne FEN, rien n'est enregistré, l'API répond `409`. La FEN contient le numéro du coup et le camp au trait, donc deux moments différents de la partie n'ont jamais la même FEN.
+- **Un abandon et un mat en même temps.** Les deux passent par `enregistrerFinDePartie`, dont le `UPDATE` porte `WHERE statut = 'en_cours'`. Le résultat, la cause et les deux Elo sont écrits dans la même transaction : le second trouve la partie terminée, ne modifie rien et l'API répond `409`. Il y a donc un seul résultat et une seule mise à jour des Elo.
+- Node exécute une requête à la fois, et `node:sqlite` est synchrone : entre la lecture de la partie et son `UPDATE`, aucune autre requête ne peut passer. Les conditions dans le `UPDATE` restent la vraie garantie, et les tests la vérifient en préparant deux actions sur la même partie lue, avant que l'une des deux soit enregistrée.
 
 Comme la position et la liste des coups sont en base, une partie survit à un redémarrage du serveur.
 
@@ -320,7 +329,7 @@ Le même parcours vaut pour l'abandon et pour l'arrivée de l'adversaire dans la
 | --- | --- | --- | --- |
 | `partie:rejoindre` | client → serveur | l'id de la partie, et un accusé de réception | Entrer dans le salon `partie:<id>`. Réponse `{ ok: true }` ou `{ erreur }` |
 | `partie:etat` | serveur → client | l'état complet de la partie (le même objet que `GET /api/parties/:id`) | Envoyé à l'arrivée dans le salon, puis à chaque changement |
-| `partie:presence` | serveur → client | `{ blanc, noir, retour }` : chaque couleur `en_ligne` ou `hors_ligne`, et dans `retour` les millisecondes qu'il reste à un joueur déconnecté pour revenir (`null` sans délai) | Envoyé à tout le salon quand quelqu'un y entre ou se déconnecte |
+| `partie:presence` | serveur → client | `{ blanc, noir, retour, spectateurs }` : chaque couleur `en_ligne` ou `hors_ligne`, dans `retour` les millisecondes qu'il reste à un joueur déconnecté pour revenir (`null` sans délai), et `spectateurs` le nombre de spectateurs | Envoyé à tout le salon quand quelqu'un y entre ou se déconnecte |
 | `partie:coup`, `partie:abandon` | client → serveur | `{ partieId }`, et un accusé de réception | Toujours refusés, la partie n'est jamais modifiée. Réponse selon `socket.data` : « Vous devez être connecté. », « Vous ne participez pas à cette partie. » ou, pour un joueur, « Les coups et l'abandon se font par HTTP. » |
 
 L'état est fabriqué à un seul endroit, `server/services/etat-partie.js`, utilisé à la fois par la route HTTP et par Socket.IO : les deux chemins envoient toujours le même format.
@@ -339,6 +348,7 @@ Un socket perd ses salons à chaque déconnexion. Le client redemande donc `part
 - La présence se déduit des connexions ouvertes dans le salon `partie:<id>` (`server/temps-reel/presence.js`) : un joueur est `en_ligne` si au moins un socket du salon porte son identité (`socket.data.joueur`). Un spectateur ou un anonyme ne compte pour aucune couleur.
 - Elle est recalculée et envoyée à tout le salon quand un socket entre dans la partie (`partie:rejoindre`) et quand un socket se déconnecte. À la déconnexion, le socket a déjà quitté ses salons : on note donc ses parties dans l'événement `disconnecting`, puis on recalcule dans `disconnect`.
 - **Deuxième onglet : permis.** Un joueur peut ouvrir la même partie dans plusieurs onglets ou appareils. Fermer un onglet ne le met pas hors ligne tant qu'un autre reste ouvert, puisqu'on compte les joueurs et non les sockets. Les actions passent par HTTP et le serveur refuse un coup hors tour : deux onglets ne peuvent pas jouer deux fois.
+- **Nombre de spectateurs.** Il arrive avec la présence, donc se met à jour à chaque arrivée ou départ, et s'affiche à tous (joueurs et spectateurs). Le créateur et les deux joueurs ne comptent pas. **Deux onglets :** un spectateur connecté compte **une seule fois**, quel que soit son nombre d'onglets (on le reconnaît à son compte). Un anonyme compte **une fois par onglet** : rien ne permet de savoir que deux connexions anonymes viennent de la même personne.
 - Côté client, l'indicateur s'affiche à côté de l'adversaire ; un spectateur le voit à côté des deux joueurs. Si notre propre connexion tombe, l'indicateur disparaît jusqu'à la reconnexion, plutôt que d'afficher une information périmée.
 
 ### Le délai de retour (60 secondes)
@@ -353,6 +363,14 @@ Un joueur qui se déconnecte en pleine partie a 60 secondes pour revenir. Sinon,
 - **Calculer la présence démarre et annule les minuteries.** `presencePartie` (`server/temps-reel/presence.js`) ne se contente pas de lire les connexions : elle appelle `synchroniserDelais`. Un délai déjà commencé n'est jamais relancé : un spectateur qui arrive, ou un nouveau calcul, ne remet pas les 60 secondes à zéro.
 - **Le navigateur ne fait qu'afficher.** Le serveur envoie le temps restant en millisecondes (et pas une heure), ce qui évite les écarts entre l'horloge du serveur et celle du navigateur. Le client en déduit une échéance locale et affiche le compte à rebours à côté du joueur déconnecté. Il ne termine jamais la partie lui-même : la fin arrive par `partie:etat`.
 - La variable `DELAI_RETOUR_MS` (optionnelle, 60000 par défaut) change la durée. Les tests la mettent à 300 ms.
+- **Le délai survit à un redémarrage du serveur.** L'échéance (heure de fin, en millisecondes) est enregistrée dans la table `delais_retour` quand le délai commence, et effacée quand il est annulé ou qu'il expire. Au démarrage, `brancherTempsReel` appelle `reprendreDelais` : chaque délai d'une partie encore en cours reprend avec le temps qu'il lui restait, et un délai déjà dépassé pendant l'arrêt termine la partie par abandon tout de suite. Si les deux délais sont dépassés, celui qui finissait le plus tôt l'emporte. Un joueur qui revient après le redémarrage, dans le délai, continue la partie.
+- Ce redémarrage est testé pour de vrai (`server/tests/delai-retour-redemarrage.test.js`) : le test lance `server.js` dans un processus séparé, le tue, puis le relance sur la même base.
+
+### Reprendre une partie sur un autre appareil
+
+La partie est liée au **compte** du joueur, pas au navigateur : en se connectant avec le même compte GitHub sur son téléphone, il retrouve sa couleur et peut jouer. Le serveur reconnaît le joueur grâce au cookie de session. La présence se calcule **par joueur** (toutes ses connexions), donc passer de l'ordinateur au téléphone dans les 60 secondes annule le délai de retour.
+
+`GET /api/parties/en-cours` (connexion obligatoire) renvoie les parties du joueur qui ne sont pas terminées, la plus récente d'abord : `[{ "id": 12, "statut": "en_cours" }]`. Le statut vaut `en_attente` (l'adversaire n'est pas encore arrivé) ou `en_cours`. L'accueil s'en sert pour afficher « Reprendre ma partie en cours », un lien direct vers `/parties/:id`. La route est déclarée **avant** `/:id` dans `server/routes/parties.js` : sinon `/:id` la prendrait pour un numéro de partie.
 
 ### L'identité d'une connexion
 
@@ -413,7 +431,7 @@ Joueurs et spectateurs discutent sous l'échiquier, en salle d'attente, pendant 
 
 ### Limites connues
 
-- **Délai de retour en mémoire.** Les minuteries de 60 secondes sont perdues si le serveur redémarre : un joueur déconnecté à ce moment-là n'aura plus de délai jusqu'au prochain calcul de la présence. L'enregistrement de l'échéance en base est prévu avec #60.
+- **Délai après un redémarrage.** Seuls les délais déjà commencés sont repris. Les joueurs encore en ligne au moment de l'arrêt n'ont pas de délai : il commence quand quelqu'un revient dans la partie et que la présence est recalculée.
 - **Une seule instance du serveur.** Les salons vivent en mémoire, dans le processus Node. Avec deux instances derrière un répartiteur de charge, une diffusion n'atteindrait que les clients de la même instance. Il faudrait l'adaptateur Redis de Socket.IO (`@socket.io/redis-adapter`) et des sessions persistantes (*sticky sessions*).
 - **Déconnexion dans un autre onglet.** `/logout` efface le cookie, mais un socket déjà ouvert dans un autre onglet garde son identité jusqu'à sa fermeture. Il ne peut plus jouer (les actions passent par HTTP), mais il reçoit encore les diffusions et peut encore écrire dans le clavardage. Correction possible : fermer les sockets du salon `joueur:<id>` au `/logout`.
 - **Limite de débit du clavardage en mémoire.** Elle est perdue au redémarrage (sans gravité) et ne serait pas partagée entre plusieurs instances du serveur. La `Map` qui la garde (`derniersMessages`) n'est jamais vidée : une entrée par joueur ayant écrit depuis le démarrage, ce qui reste négligeable à notre échelle.
