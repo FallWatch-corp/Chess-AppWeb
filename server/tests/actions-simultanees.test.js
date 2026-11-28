@@ -8,7 +8,8 @@ const request = require('supertest');
 const { Chess } = require('chess.js');
 const app = require('../app.js');
 const db = require('../repository/db.js');
-const { trouverOuCreerJoueur, trouverJoueurParId } = require('../repository/joueurs.js');
+const { trouverOuCreerJoueur } = require('../repository/joueurs.js');
+const { eloDans } = require('./helpers/classements.js');
 const { trouverPartieParId, enregistrerCoup, listerCoups } = require('../repository/parties.js');
 const { creerPartie, rejoindrePartie } = require('../services/parties.js');
 const { terminerPartie } = require('../services/fin-partie.js');
@@ -41,7 +42,7 @@ function partieEnBase(id) {
 }
 
 function elos(...joueurs) {
-  return joueurs.map((j) => trouverJoueurParId(j.id).elo);
+  return joueurs.map((j) => eloDans(j.id, 'rapide'));
 }
 
 async function jusquAuMat({ id, blanc, noir }) {

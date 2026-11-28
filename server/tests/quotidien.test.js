@@ -14,7 +14,8 @@ process.env.DELAI_RETOUR_MS = '300';
 const request = require('supertest');
 const app = require('../app.js');
 const db = require('../repository/db.js');
-const { trouverOuCreerJoueur, trouverJoueurParId } = require('../repository/joueurs.js');
+const { trouverOuCreerJoueur } = require('../repository/joueurs.js');
+const { eloDans } = require('./helpers/classements.js');
 const { creerPartie, rejoindrePartie } = require('../services/parties.js');
 const { jouerCoup } = require('../services/coups.js');
 const { peutMater, verifierEcheances } = require('../services/echeances.js');
@@ -137,8 +138,8 @@ test('échéance dépassée : le camp au trait perd au temps, et les Elo changen
   assert.ok(terminees.includes(id));
   const partie = enBase(id);
   assert.deepEqual([partie.statut, partie.resultat, partie.cause], ['terminee', 'noir', 'temps']);
-  assert.equal(trouverJoueurParId(blanc.id).elo, 990);
-  assert.equal(trouverJoueurParId(noir.id).elo, 1010);
+  assert.equal(eloDans(blanc.id, 'quotidien'), 990);
+  assert.equal(eloDans(noir.id, 'quotidien'), 1010);
 });
 
 test('échéance dépassée avec les noirs au trait : les blancs gagnent', () => {

@@ -7,7 +7,8 @@ utiliserBaseTemporaire();
 const request = require('supertest');
 const app = require('../app.js');
 const db = require('../repository/db.js');
-const { trouverOuCreerJoueur, trouverJoueurParId, mettreAJourElo } = require('../repository/joueurs.js');
+const { trouverOuCreerJoueur } = require('../repository/joueurs.js');
+const { eloDans, fixerElo } = require('./helpers/classements.js');
 const { creerPartie, rejoindrePartie } = require('../services/parties.js');
 const { nouveauxElo } = require('../services/elo.js');
 const { appConnectee } = require('./helpers/session.js');
@@ -63,13 +64,13 @@ test('un mat termine la partie : le joueur qui mate gagne et les Elo sont mis à
   assert.equal(etat.elo_noir_avant, 1000);
   assert.equal(etat.elo_blanc_apres, 990);
   assert.equal(etat.elo_noir_apres, 1010);
-  assert.equal(trouverJoueurParId(partie.blanc.id).elo, 990);
-  assert.equal(trouverJoueurParId(partie.noir.id).elo, 1010);
+  assert.equal(eloDans(partie.blanc.id, 'rapide'), 990);
+  assert.equal(eloDans(partie.noir.id, 'rapide'), 1010);
 });
 
 test('un pat termine la partie par une nulle et met à jour les Elo', async () => {
   const partie = nouvellePartie();
-  mettreAJourElo(partie.blanc.id, 1200);
+  fixerElo(partie.blanc.id, 'rapide', 1200);
   // les blancs jouent Db6 : le roi noir en a8 n'est pas en échec mais n'a aucun coup
   mettreFen(partie.id, 'k7/2K5/8/1Q6/8/8/8/8 w - - 0 1');
 
@@ -83,8 +84,8 @@ test('un pat termine la partie par une nulle et met à jour les Elo', async () =
   assert.equal(etat.cause, 'pat');
   assert.equal(etat.elo_blanc_apres, attendu.eloA);
   assert.equal(etat.elo_noir_apres, attendu.eloB);
-  assert.equal(trouverJoueurParId(partie.blanc.id).elo, attendu.eloA);
-  assert.equal(trouverJoueurParId(partie.noir.id).elo, attendu.eloB);
+  assert.equal(eloDans(partie.blanc.id, 'rapide'), attendu.eloA);
+  assert.equal(eloDans(partie.noir.id, 'rapide'), attendu.eloB);
 });
 
 test('après la fin, tout coup est refusé (409) et les Elo ne bougent plus', async () => {
@@ -95,8 +96,8 @@ test('après la fin, tout coup est refusé (409) et les Elo ne bougent plus', as
 
   assert.equal(reponse.status, 409);
   assert.equal(reponse.body.erreur, 'La partie est terminée.');
-  assert.equal(trouverJoueurParId(partie.blanc.id).elo, 990);
-  assert.equal(trouverJoueurParId(partie.noir.id).elo, 1010);
+  assert.equal(eloDans(partie.blanc.id, 'rapide'), 990);
+  assert.equal(eloDans(partie.noir.id, 'rapide'), 1010);
 });
 
 test('la fin de partie est une seule transaction : si l\'ajout du coup échoue, rien n\'est enregistré', async () => {
@@ -112,8 +113,8 @@ test('la fin de partie est une seule transaction : si l\'ajout du coup échoue, 
   const etat = partieEnBase(partie.id);
   assert.equal(etat.statut, 'en_cours');
   assert.equal(etat.resultat, null);
-  assert.equal(trouverJoueurParId(partie.blanc.id).elo, 1000);
-  assert.equal(trouverJoueurParId(partie.noir.id).elo, 1000);
+  assert.equal(eloDans(partie.blanc.id, 'rapide'), 1000);
+  assert.equal(eloDans(partie.noir.id, 'rapide'), 1000);
 });
 
 test('GET /api/parties/:id donne le résultat, la cause et les Elo avant → après aux deux joueurs', async () => {
@@ -139,7 +140,7 @@ test('GET /api/parties/:id donne le résultat, la cause et les Elo avant → apr
 test('le résultat garde les Elo de la partie même si le classement du joueur change ensuite', async () => {
   const partie = nouvellePartie();
   await jouerMatDuFou(partie);
-  mettreAJourElo(partie.noir.id, 1500);
+  fixerElo(partie.noir.id, 'rapide', 1500);
 
   const reponse = await request(appConnectee(app, partie.noir.id)).get(`/api/parties/${partie.id}`);
 
@@ -156,7 +157,7 @@ function partieEstNulle(partieId, cause) {
 
 test('la même position trois fois termine la partie par une nulle (répétition)', async () => {
   const { id, blanc, noir } = nouvellePartie();
-  mettreAJourElo(blanc.id, 1200);
+  fixerElo(blanc.id, 'rapide', 1200);
   await jouer(blanc, id, 'e2', 'e4');
   await jouer(noir, id, 'e7', 'e5');
   // les cavaliers sortent et rentrent deux fois : la position après 1. e4 e5 revient trois fois
@@ -172,8 +173,8 @@ test('la même position trois fois termine la partie par une nulle (répétition
   assert.equal(reponse.status, 200);
   partieEstNulle(id, 'repetition');
   const attendu = nouveauxElo(1200, 1000, 0.5);
-  assert.equal(trouverJoueurParId(blanc.id).elo, attendu.eloA);
-  assert.equal(trouverJoueurParId(noir.id).elo, attendu.eloB);
+  assert.equal(eloDans(blanc.id, 'rapide'), attendu.eloA);
+  assert.equal(eloDans(noir.id, 'rapide'), attendu.eloB);
 });
 
 test('roi contre roi termine la partie par une nulle (matériel insuffisant)', async () => {

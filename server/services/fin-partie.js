@@ -1,14 +1,17 @@
 const { trouverPartieParId, enregistrerFinDePartie } = require('../repository/parties.js');
-const { trouverJoueurParId } = require('../repository/joueurs.js');
+const { lireClassement } = require('../repository/joueurs.js');
+const { categorieDe } = require('./cadences.js');
 const { nouveauxElo } = require('./elo.js');
 const { ErreurApi } = require('./erreur-api.js');
 
 // Calcule les nouveaux Elo et enregistre la fin de partie.
+// Seul le classement de la catégorie de la partie (bullet, blitz, rapide, quotidien) est lu et modifié.
 // resultat : 'blanc', 'noir' ou 'nulle'. infosCoup est absent pour un abandon.
 // Retourne false si la partie a changé entre-temps (rien n'est enregistré).
 function terminerPartie(partie, resultat, cause, infosCoup = {}) {
-  const blanc = trouverJoueurParId(partie.blanc);
-  const noir = trouverJoueurParId(partie.noir);
+  const categorie = categorieDe(partie.cadence);
+  const blanc = lireClassement(partie.blanc, categorie);
+  const noir = lireClassement(partie.noir, categorie);
   const scoreBlanc = resultat === 'blanc' ? 1 : resultat === 'noir' ? 0 : 0.5;
   const { eloA, eloB } = nouveauxElo(blanc.elo, noir.elo, scoreBlanc);
 
@@ -17,6 +20,7 @@ function terminerPartie(partie, resultat, cause, infosCoup = {}) {
     id: partie.id,
     resultat,
     cause,
+    categorie,
     blancId: partie.blanc,
     noirId: partie.noir,
     eloBlancAvant: blanc.elo,

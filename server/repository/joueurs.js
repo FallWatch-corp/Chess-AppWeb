@@ -14,7 +14,6 @@ const upsertParGithubId = db.prepare(`
 const insertClassement = db.prepare('INSERT OR IGNORE INTO classements (joueur, categorie) VALUES (?, ?)');
 
 const selectParId = db.prepare('SELECT id, nom, elo FROM joueurs WHERE id = ?');
-const updateElo = db.prepare('UPDATE joueurs SET elo = ? WHERE id = ?');
 
 const selectClassements = db.prepare('SELECT categorie, elo, parties_jouees FROM classements WHERE joueur = ?');
 const selectClassement = db.prepare('SELECT elo, parties_jouees FROM classements WHERE joueur = ? AND categorie = ?');
@@ -24,6 +23,9 @@ const updateClassement = db.prepare(`
   UPDATE classements SET elo = ?, parties_jouees = parties_jouees + 1
   WHERE joueur = ? AND categorie = ?
 `);
+// Transitoire : l'en-tête (/api/moi) et la page de partie lisent encore joueurs.elo.
+// Retiré quand l'API enverra l'Elo de la catégorie (#71, PR suivante).
+const updateEloAffiche = db.prepare('UPDATE joueurs SET elo = ? WHERE id = ?');
 
 // Le joueur et ses quatre classements sont créés ensemble.
 function trouverOuCreerJoueur({ githubId, nom }) {
@@ -41,10 +43,6 @@ function trouverOuCreerJoueur({ githubId, nom }) {
 
 function trouverJoueurParId(id) {
   return selectParId.get(id);
-}
-
-function mettreAJourElo(id, elo) {
-  updateElo.run(elo, id);
 }
 
 // { elo, partiesJouees } du joueur dans une catégorie.
@@ -67,12 +65,12 @@ function lireClassements(joueurId) {
 // À appeler dans la transaction de la fin de partie (repository/parties.js).
 function classerPartie(joueurId, categorie, elo) {
   updateClassement.run(elo, joueurId, categorie);
+  updateEloAffiche.run(elo, joueurId);
 }
 
 module.exports = {
   trouverOuCreerJoueur,
   trouverJoueurParId,
-  mettreAJourElo,
   lireClassement,
   lireClassements,
   classerPartie,
