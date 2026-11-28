@@ -42,7 +42,7 @@ La connexion passe par GitHub. Il faut déclarer une application OAuth une fois 
    | Homepage URL | `http://localhost:5173` |
    | Redirect URI | `http://localhost:3000/api/auth/callback` |
 
-  Le champ **Redirect URI** doit contenir **exactement** cette valeur : c'est l'adresse de l'API (`URL_API`) suivie de `/api/auth/callback`. Sinon, GitHub refuse la connexion.
+   Le champ **Redirect URI** doit contenir **exactement** cette valeur : c'est l'adresse de l'API (`URL_API`) suivie de `/api/auth/callback`. Sinon, GitHub refuse la connexion.
 3. Sur la page de l'application créée, copie le **Client ID**, puis clique **Generate a new client secret** et copie-le tout de suite : GitHub ne l'affiche qu'une fois.
 
 ### 3. Configurer les variables d'environnement
