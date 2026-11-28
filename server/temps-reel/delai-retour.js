@@ -39,9 +39,9 @@ function demarrerDelai(partieId, couleur, joueurId, quandExpire) {
 }
 
 function expirer(partieId, joueurId, quandExpire) {
-  annulerDelai(partieId, 'blanc');
-  annulerDelai(partieId, 'noir');
   try {
+    annulerDelai(partieId, 'blanc');
+    annulerDelai(partieId, 'noir');
     abandonner(partieId, joueurId);
   } catch (erreur) {
     if (!(erreur instanceof ErreurApi)) console.error(erreur);
