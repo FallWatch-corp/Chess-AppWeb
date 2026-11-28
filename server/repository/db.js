@@ -7,6 +7,7 @@ mkdirSync(path.dirname(cheminBase), { recursive: true });
 
 const db = new DatabaseSync(cheminBase);
 db.exec('PRAGMA foreign_keys = ON;');
+db.exec('PRAGMA busy_timeout = 2000;');
 db.exec(readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
 
 // CREATE TABLE IF NOT EXISTS ne touche pas une table qui existe déjà :
