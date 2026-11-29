@@ -1,5 +1,17 @@
 {$DOMAIN} {
-	reverse_proxy /api/* server:3000
-	reverse_proxy /socket.io/* server:3000
-	reverse_proxy client:3000
+	handle /api/* {
+		reverse_proxy server:3000
+	}
+
+	handle /socket.io/* {
+		reverse_proxy server:3000
+	}
+
+	handle {
+		# Derrière Caddy, le client croit être en http. On réécrit seulement
+		# l'Origin de notre propre domaine : les autres origines restent refusées.
+		@origine header Origin https://{host}
+		request_header @origine Origin http://{host}
+		reverse_proxy client:3000
+	}
 }
