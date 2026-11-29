@@ -165,6 +165,7 @@ function PartieEnCours({
 }) {
   const [theme, setTheme] = useThemeEchiquier();
   const fetcher = useFetcher<typeof action>();
+  const [brouillon, setBrouillon] = useState<{ de: string; vers: string; promotion?: "q"; fenApres: string } | null>(null);
   // comme sur l'échiquier : l'adversaire en haut, moi en bas
   const moi = partie.couleur ?? "blanc";
   const adversaire = moi === "blanc" ? "noir" : "blanc";
@@ -179,8 +180,11 @@ function PartieEnCours({
   // si le coup est refusé, la pièce revient donc à sa place.
   // (fenApres est vide quand le coup nous paraît illégal : on garde alors la position actuelle)
   const fenOptimiste = fetcher.formData?.get("fenApres");
-  const fen = typeof fenOptimiste === "string" && fenOptimiste !== "" ? fenOptimiste : partie.fen;
-  const peutJouer = enCours && partie.trait === partie.couleur && fetcher.state === "idle";
+  const fenSansBrouillon = typeof fenOptimiste === "string" && fenOptimiste !== "" ? fenOptimiste : partie.fen;
+  // avec un brouillon, on montre la position après le coup en attente (l'aperçu)
+  const fen = brouillon ? brouillon.fenApres : fenSansBrouillon;
+  // tant qu'un brouillon attend, l'échiquier est verrouillé : on confirme ou on annule d'abord
+  const peutJouer = enCours && partie.trait === partie.couleur && fetcher.state === "idle" && !brouillon;
   // Pièces prises et avantage matériel, calculés sur la position affichée
   const materiel = calculerMateriel(fen);
 
@@ -198,6 +202,11 @@ function PartieEnCours({
     } catch {
       // coup illégal : on l'envoie quand même, le serveur répondra 422
     }
+    // En quotidien, on garde le coup en brouillon : il part seulement avec « Confirmer ».
+    if (partie.cadence.categorie === "quotidien" && fenApres !== "") {
+      setBrouillon({ de: coup.de, vers: coup.vers, promotion: coup.promotion, fenApres });
+      return true;
+    }
     // pas besoin d'attendre : la page se met à jour quand le loader a rechargé la partie
     void fetcher.submit(
       { de: coup.de, vers: coup.vers, promotion: coup.promotion ?? "", numero: partie.coups.length, fenApres },
@@ -205,6 +214,44 @@ function PartieEnCours({
     );
     return fenApres !== "";
   }
+
+  function confirmer() {
+    if (!brouillon) return;
+    // le même envoi qu'avant, mais avec le coup gardé dans le brouillon
+    void fetcher.submit(
+      {
+        de: brouillon.de,
+        vers: brouillon.vers,
+        promotion: brouillon.promotion ?? "",
+        numero: partie.coups.length,
+        fenApres: brouillon.fenApres,
+      },
+      { method: "post" },
+    );
+    setBrouillon(null);
+  }
+
+  function annuler() {
+    // on vide la boîte : la pièce revient à sa place et on peut choisir un autre coup
+    setBrouillon(null);
+  }
+
+  // Clavier : « Entrée » confirme, « Échap » annule, seulement quand un brouillon attend.
+  useEffect(() => {
+    if (!brouillon) return;
+    function surTouche(e: KeyboardEvent) {
+      // dans le clavardage, Entrée envoie le message : on ne touche pas au coup
+      if (e.target instanceof HTMLInputElement) return;
+      if (e.key === "Escape") {
+        annuler();
+      } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
+        // si un bouton a le focus, Entrée le « clique » déjà : on évite de confirmer deux fois
+        confirmer();
+      }
+    }
+    window.addEventListener("keydown", surTouche);
+    return () => window.removeEventListener("keydown", surTouche);
+  }, [brouillon]);
 
   const erreur = fetcher.state === "idle" ? fetcher.data?.erreur : null;
 
@@ -249,6 +296,24 @@ function PartieEnCours({
         echeance={enCours && !partie.couleur ? presence?.echeances[moi] : null}
         pendule={partie.pendule?.[moi]}
       />
+      {brouillon && (
+        <div role="group" aria-label="Confirmer le coup" className="flex w-full max-w-140 gap-3">
+          <button
+            type="button"
+            onClick={confirmer}
+            className="min-h-11 flex-1 rounded bg-green-700 px-4 py-2 font-medium text-white hover:bg-green-800"
+          >
+            Confirmer
+          </button>
+          <button
+            type="button"
+            onClick={annuler}
+            className="min-h-11 flex-1 rounded border border-gray-400 px-4 py-2 font-medium hover:bg-gray-100"
+          >
+            Annuler
+          </button>
+        </div>
+      )}
       {enCours && partie.couleur && (
         <button
           type="button"
