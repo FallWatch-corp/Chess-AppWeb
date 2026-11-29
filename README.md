@@ -329,7 +329,7 @@ Le client n'envoie qu'un **identifiant** de cette liste, jamais un temps : il ne
 | --- | --- |
 | `GET /api/cadences` | La liste complète. Publique (pas besoin d'être connecté). |
 | `POST /api/parties` avec `{ "cadence": "3+2" }` | `201` et la partie créée. Sans `cadence`, la partie est en `10+0`. Un id qui n'est pas dans la liste répond `400` « Cadence inconnue. », et rien n'est enregistré. |
-| `GET /api/parties/code/:code` | L'aperçu avant de rejoindre : `{ "createur": "alice", "cadence": { … } }`, rien d'autre. Le code est accepté en minuscules et avec des espaces, comme pour `/rejoindre`. `404` si le code est inconnu, `409` si la partie a déjà commencé. Connexion obligatoire. |
+| `GET /api/parties/code/:code` | L'aperçu avant de rejoindre : `{ "createur": { "nom": "alice", "elo": 1032, "provisoire": false }, "cadence": { … } }`, rien d'autre (l'Elo est celui de la catégorie de la partie). Le code est accepté en minuscules et avec des espaces, comme pour `/rejoindre`. `404` si le code est inconnu, `409` si la partie a déjà commencé. Connexion obligatoire. |
 
 `GET /api/parties/:id`, la diffusion `partie:etat` et l'historique (`GET /api/parties`) contiennent aussi la cadence, toujours sous sa forme complète : `{ "id": "3+2", "categorie": "blitz", "base": 180, "increment": 2 }`.
 
@@ -386,7 +386,20 @@ Une ligne par joueur et par catégorie, plutôt qu'une colonne par catégorie : 
 
 - **Création** : les quatre lignes sont créées avec le joueur, à sa première connexion, dans la même transaction (`trouverOuCreerJoueur` dans `server/repository/joueurs.js`).
 - **Fin de partie** (mat, pat, nulle, abandon, temps, délai de retour dépassé) : `terminerPartie` (`server/services/fin-partie.js`) lit l'Elo des deux joueurs **dans la catégorie de la partie**, et `enregistrerFinDePartie` écrit les nouveaux Elo et ajoute 1 à `parties_jouees` **dans la même transaction** que le résultat. Les colonnes `elo_blanc_avant`, `elo_blanc_apres`, etc. de `parties` gardent donc des Elo de cette catégorie.
-- **Migration** au démarrage (`server/repository/db.js`) : les joueurs inscrits avant les classements reçoivent leurs quatre lignes. Leur ancien Elo (`joueurs.elo`) devient leur Elo **Quotidien**, car leurs anciennes parties, sans pendule, sont classées Quotidien ; les autres catégories partent de 1000. `parties_jouees` compte les parties déjà terminées de chaque catégorie. Seules les lignes absentes sont créées : un redémarrage ne touche pas un classement existant. En attendant que l'API envoie les classements, `joueurs.elo` suit encore l'Elo de la dernière partie jouée, quelle que soit sa catégorie : c'est lui que lisent l'en-tête et la page de partie.
+- **Migration** au démarrage (`server/repository/db.js`) : les joueurs inscrits avant les classements reçoivent leurs quatre lignes. Leur ancien Elo (`joueurs.elo`) devient leur Elo **Quotidien**, car leurs anciennes parties, sans pendule, sont classées Quotidien ; les autres catégories partent de 1000. `parties_jouees` compte les parties déjà terminées de chaque catégorie. Seules les lignes absentes sont créées : un redémarrage ne touche pas un classement existant. La colonne `joueurs.elo` reste dans la table mais n'est plus mise à jour.
+
+### Classement provisoire
+
+Tant qu'un joueur a joué **moins de 10 parties** dans une catégorie, son classement est provisoire : il s'affiche avec un point d'interrogation (« 1000? »). Le seuil est dans `server/services/classements.js` (`PARTIES_AVANT_STABLE`).
+
+### L'API
+
+| Requête | Ce qui change |
+| --- | --- |
+| `GET /api/moi` | `{ "nom": "alice", "classements": { "bullet": { "elo": 1000, "partiesJouees": 0, "provisoire": true }, "blitz": { … }, "rapide": { … }, "quotidien": { … } } }`, dans cet ordre. |
+| `GET /api/parties/:id` et `partie:etat` | `blanc`, `noir` et `createur` (connu dès la salle d'attente) valent `{ "nom", "elo", "provisoire" }`, avec l'Elo **de la catégorie de la partie**. |
+| `GET /api/parties/code/:code` | L'aperçu donne l'Elo du créateur dans la catégorie de la partie. |
+| `GET /api/parties?categorie=blitz` | L'historique, seulement pour cette catégorie. Sans paramètre, toutes les parties. Une autre valeur répond `400`. |
 
 ---
 
