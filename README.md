@@ -225,6 +225,39 @@ docker compose down -v        # arrête ET supprime la base (volume donnees_sqli
 
 La base SQLite est dans le volume nommé `donnees_sqlite`, monté sur `/data` dans le conteneur de l'API. Elle survit à `docker compose down` et aux mises à jour. Seul `down -v` l'efface.
 
+
+### 5. Déploiement public avec HTTPS
+
+Pour ouvrir l'application sur Internet, on démarre en plus **Caddy**, un mandataire inverse : il reçoit le trafic sur les ports 80 et 443, obtient tout seul un certificat HTTPS (Let's Encrypt) et redirige les requêtes :
+
+- `/api/*` et `/socket.io/*` (le WebSocket compris) vers l'API ;
+- tout le reste vers le client.
+
+Caddy fait partie du profil `public` de `deploy/compose.yml`. Sans cette option, `docker compose up` démarre comme avant (ports 3000 et 5173).
+
+Caddy réécrit aussi l'en-tête `Origin` des requêtes qui vont au client, de `https://` suivi du domaine en `http://` suivi du domaine. C'est nécessaire parce que, derrière Caddy, le client voit du `http://` et refuserait sinon toutes les actions de formulaire (créer, rejoindre, jouer). Une origine étrangère n'est pas réécrite et reste refusée (voir `deploy/Caddyfile`).
+
+Dans `deploy/.env`, remplace les valeurs locales par les valeurs publiques (elles sont aussi en commentaire dans `deploy/.env.example`) :
+
+| Variable | Valeur publique |
+| --- | --- |
+| `DOMAIN` | le nom DNS de la machine, par exemple `fallwatch-chess.eastus2.cloudapp.azure.com` |
+| `NODE_ENV` | `production` : les cookies ne voyagent qu'en HTTPS (attribut `Secure`) |
+| `URL_API` | `https://` suivi de la valeur de `DOMAIN` |
+| `URL_CLIENT` | `https://` suivi de la valeur de `DOMAIN` |
+
+L'application OAuth GitHub **de production** suit la même règle qu'à l'étape 2 : avec ces valeurs, le champ Redirect URI doit contenir `URL_API` suivi de `/api/auth/callback`.
+
+Les ports 80 et 443 doivent être ouverts sur la machine. Ensuite, depuis `deploy/` :
+
+```bash
+docker compose --profile public up -d     # démarre l'API, le client et Caddy
+docker compose --profile public down      # arrête tout, Caddy compris
+```
+
+Caddy garde ses certificats dans le volume `caddy_data` : ils survivent à `down`, mais pas à `down -v`. Évite de supprimer ce volume à répétition, car Let's Encrypt limite le nombre de certificats délivrés pour un même nom.
+
+
 ---
 
 ## Règles des échecs : chess.js
@@ -449,3 +482,4 @@ Joueurs et spectateurs discutent sous l'échiquier, en salle d'attente, pendant 
 - **Limite de débit du clavardage en mémoire.** Elle est perdue au redémarrage (sans gravité) et ne serait pas partagée entre plusieurs instances du serveur. La `Map` qui la garde (`derniersMessages`) n'est jamais vidée : une entrée par joueur ayant écrit depuis le démarrage, ce qui reste négligeable à notre échelle.
 - **Historique limité.** Seuls les 50 derniers messages sont envoyés en arrivant ; les plus anciens restent en base mais ne sont pas affichés.
 - **Deux sources pour l'affichage.** La réponse HTTP et la diffusion mettent toutes deux la page à jour ; si elles arrivaient dans le désordre, un état plus ancien pourrait s'afficher brièvement.
+- **Cookie de session `Secure` non testé.** En production, le cookie `oauth_state` est couvert par un test (`server/tests/auth.test.js`), mais pas le cookie de session posé par `writeSession` dans `server/session.js` : le retirer ne ferait échouer aucun test. Il faudrait un test de `/api/auth/callback` qui simule la réponse de GitHub.
