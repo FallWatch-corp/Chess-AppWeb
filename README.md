@@ -172,6 +172,7 @@ Copie uniquement le dossier `deploy/` sur la machine :
 ```text
 deploy/
 ├── compose.yml      # les deux services, à partir des images ghcr.io
+├── Caddyfile        # la configuration de Caddy, utilisée seulement avec le profil public
 └── .env.example     # les variables attendues
 ```
 
