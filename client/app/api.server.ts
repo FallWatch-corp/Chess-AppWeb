@@ -14,7 +14,10 @@ export function appelerApi(
   return fetch(`${API_URL}${chemin}`, { ...init, headers });
 }
 
-export type Joueur = { nom: string; elo: number };
+import type { Classements } from "./classements";
+
+// un classement par catégorie : bullet, blitz, rapide, quotidien (#71)
+export type Joueur = { nom: string; classements: Classements };
 
 export async function obtenirJoueurConnecte(
   request: Request,
