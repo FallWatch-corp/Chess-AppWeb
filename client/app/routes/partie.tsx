@@ -11,10 +11,12 @@ import { ORDRE, calculerMateriel, type Materiel, type TypePiece } from "../piece
 import { usePartieEnDirect, type Presence } from "../hooks/usePartieEnDirect";
 import { Clavardage } from "../clavardage/Clavardage";
 import type { loader as rootLoader } from "../root";
-import { libelleCadence, type Cadence } from "../cadence";
+import { categoriesCadences, libelleCadence, type Cadence } from "../cadence";
+import { formaterElo } from "../classements";
 
 type Couleur = "blanc" | "noir";
-type JoueurPartie = { nom: string; elo: number };
+// elo : celui de la catégorie de la partie (#71) ; provisoire avant 10 parties dans cette catégorie
+type JoueurPartie = { nom: string; elo: number; provisoire: boolean };
 
 type Partie = {
   id: number;
@@ -24,6 +26,7 @@ type Partie = {
   couleur: Couleur | null;
   fen: string;
   trait: Couleur;
+  createur: JoueurPartie; // connu dès la salle d'attente, avant le tirage des couleurs
   blanc: JoueurPartie | null;
   noir: JoueurPartie | null;
   coups: string[];
@@ -127,6 +130,10 @@ export default function PagePartie({ loaderData }: Route.ComponentProps) {
       <main className="container mx-auto flex flex-col items-center gap-6 p-8">
         <h1 className="text-2xl font-semibold">Partie privée</h1>
         <p className="text-gray-500">Vous êtes spectateur. La partie n'a pas encore commencé…</p>
+        <p className="text-gray-500">
+          Partie de {partie.createur.nom} ({categoriesCadences[partie.cadence.categorie]}{" "}
+          <span className="font-mono">{formaterElo(partie.createur.elo, partie.createur.provisoire)}</span>)
+        </p>
         <p className="text-gray-500">Cadence : {libelleCadence(partie.cadence)}</p>
         {clavardage}
       </main>
@@ -144,6 +151,10 @@ export default function PagePartie({ loaderData }: Route.ComponentProps) {
         <BoutonCopier texte={partie.code} />
       </div>
       <p className="text-gray-500">Cadence : {libelleCadence(partie.cadence)}</p>
+      <p className="text-gray-500">
+        Votre Elo {categoriesCadences[partie.cadence.categorie]} :{" "}
+        <span className="font-mono">{formaterElo(partie.createur.elo, partie.createur.provisoire)}</span>
+      </p>
       <p className="text-gray-500">En attente de votre adversaire…</p>
       <Spectateurs presence={presence} />
       {clavardage}
@@ -347,6 +358,8 @@ function ResultatPartie({ partie, fin }: { partie: Partie; fin: Fin }) {
     { couleur: "Blancs", joueur: partie.blanc, elo: fin.eloBlanc },
     { couleur: "Noirs", joueur: partie.noir, elo: fin.eloNoir },
   ];
+  // seul le classement de la catégorie jouée change (#71) : « Blitz 1032 → 1047 »
+  const categorie = categoriesCadences[partie.cadence.categorie];
 
   return (
     <section
@@ -362,7 +375,8 @@ function ResultatPartie({ partie, fin }: { partie: Partie; fin: Fin }) {
             <span className="font-sans">
               {couleur} · {joueur?.nom ?? "?"} :
             </span>{" "}
-            {elo.avant} → {elo.apres} ({formaterVariation(elo.apres - elo.avant)})
+            <span className="font-sans">{categorie}</span> {elo.avant} → {elo.apres} (
+            {formaterVariation(elo.apres - elo.avant)})
           </li>
         ))}
       </ul>
@@ -417,7 +431,7 @@ function BandeauJoueur({
           />
           <span className="sr-only">{couleur === "blanc" ? "Blancs :" : "Noirs :"}</span>
           <span className="font-semibold">{joueur?.nom ?? "?"}</span>
-          <span className="font-mono text-gray-500">({joueur?.elo ?? "?"})</span>
+          <span className="font-mono text-gray-500">({joueur ? formaterElo(joueur.elo, joueur.provisoire) : "?"})</span>
           {enLigne !== undefined && (
             <span role="status" className="flex items-center gap-1 text-sm text-gray-500">
               <span
