@@ -335,7 +335,7 @@ Le client n'envoie qu'un **identifiant** de cette liste, jamais un temps : il ne
 
 ### Rejoindre en deux temps
 
-Sur l'accueil, « Rejoindre » ne rejoint plus tout de suite. La page appelle d'abord l'aperçu et affiche « Partie de alice · Blitz 3 min + 2 s », avec un bouton « Rejoindre la partie » qui envoie le vrai `POST /api/parties/rejoindre`. On sait ainsi à quel rythme on va jouer avant de s'engager.
+Sur l'accueil, « Rejoindre » ne rejoint plus tout de suite. La page appelle d'abord l'aperçu et affiche « Partie de alice (Blitz 1032) · Blitz 3 min + 2 s », avec un bouton « Rejoindre la partie » qui envoie le vrai `POST /api/parties/rejoindre`. On sait ainsi à quel rythme on va jouer avant de s'engager.
 
 ### En base
 
@@ -400,6 +400,13 @@ Tant qu'un joueur a joué **moins de 10 parties** dans une catégorie, son class
 | `GET /api/parties/:id` et `partie:etat` | `blanc`, `noir` et `createur` (connu dès la salle d'attente) valent `{ "nom", "elo", "provisoire" }`, avec l'Elo **de la catégorie de la partie**. |
 | `GET /api/parties/code/:code` | L'aperçu donne l'Elo du créateur dans la catégorie de la partie. |
 | `GET /api/parties?categorie=blitz` | L'historique, seulement pour cette catégorie. Sans paramètre, toutes les parties. Une autre valeur répond `400`. |
+
+### Côté client
+
+- **L'en-tête** affiche les quatre classements sous le nom du joueur.
+- **La page Historique** sert de profil : une carte par catégorie (Elo, nombre de parties, provisoire ou non), des boutons pour filtrer par catégorie (`?categorie=blitz`, `aria-current` sur le filtre actif), et pour chaque partie la catégorie et le changement d'Elo (« Blitz 1000 → 1010 (+10) »).
+- **La salle d'attente** affiche l'Elo du créateur dans la catégorie de la partie (« Votre Elo Blitz : 1032 », ou « Partie de alice (Blitz 1032) » pour un spectateur), comme l'aperçu avant de rejoindre.
+- **La page de partie** affiche l'Elo de chaque joueur dans la catégorie de la partie, et l'écran de fin le changement dans cette catégorie (« Blitz 1032 → 1047 (+15) »).
 
 ---
 
