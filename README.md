@@ -431,23 +431,26 @@ La page de partie joue un son pour chaque nouvel événement, chez les joueurs c
 
 **Si le navigateur bloque la lecture** (aucune interaction avec la page encore), `play()` rejette sa promesse : `jouerSon` (`client/app/sons/jouer-son.ts`) l'attrape et la partie continue sans son.
 
-**Les fichiers** (`client/public/sons/*.ogg`) sont de vrais sons enregistrés, tirés de deux packs de [Kenney](https://www.kenney.nl) publiés sous licence [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.fr) (domaine public : utilisation libre, mention facultative). Les licences d'origine sont copiées à côté des fichiers (`LICENCE-kenney-*.txt`). Les fichiers sont seulement renommés, pas modifiés.
+**Les fichiers** (`client/public/sons/`) sont tous sous licence [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.fr) (domaine public : utilisation libre, mention facultative), et viennent de deux sources :
 
-| Son | Fichier d'origine | Pack |
+- **huit enregistrements** (`.ogg`) tirés de deux packs de [Kenney](https://www.kenney.nl), seulement renommés. Les licences d'origine sont copiées à côté des fichiers (`LICENCE-kenney-*.txt`) ;
+- **trois sons de synthèse** (`.wav`), créés pour ce projet par `client/scripts/generer-sons.mjs` (notes et bruit filtré, générateur à graine fixe : le script redonne toujours les mêmes fichiers). Pour les modifier : changer le script, puis `node scripts/generer-sons.mjs` depuis `client/`.
+
+| Son | Fichier d'origine | Source |
 | --- | --- | --- |
 | `deplacement` | `chip-lay-1.ogg` | [Casino Audio](https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips) |
 | `capture` | `chips-collide-1.ogg` | Casino Audio |
-| `roque` | `chips-stack-1.ogg` | Casino Audio |
+| `roque` | `dice-throw-3.ogg` | Casino Audio |
 | `promotion` | `confirmation_001.ogg` | [Interface Sounds](https://opengameart.org/content/interface-sounds) |
 | `echec` | `glass_001.ogg` | Interface Sounds |
 | `mat` | `confirmation_003.ogg` | Interface Sounds |
-| `pat` | `question_002.ogg` | Interface Sounds |
+| `pat` | `pat.wav` | synthèse |
 | `debut` | `confirmation_002.ogg` | Interface Sounds |
-| `fin` | `close_002.ogg` | Interface Sounds |
+| `fin` | `fin.wav` | synthèse |
 | `illegal` | `error_003.ogg` | Interface Sounds |
-| `temps-faible` | `tick_001.ogg` | Interface Sounds |
+| `temps-faible` | `temps-faible.wav` | synthèse |
 
-Le format Ogg Vorbis est lu par Chrome, Edge, Firefox et Safari (depuis Safari 17, macOS 14 et iOS 17).
+`jouerSon` choisit l'extension selon le son. Le format Ogg Vorbis est lu par Chrome, Edge, Firefox et Safari (depuis Safari 17, macOS 14 et iOS 17).
 
 ---
 

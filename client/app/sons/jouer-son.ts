@@ -19,6 +19,9 @@ export function enregistrerSonsActifs(actifs: boolean) {
   }
 }
 
+// Trois sons sont fabriqués par synthèse (.wav), les autres sont des enregistrements de Kenney (.ogg).
+const SYNTHESE: Son[] = ["pat", "fin", "temps-faible"];
+
 // Un lecteur par son, créé au premier usage : le fichier n'est téléchargé qu'une fois.
 const lecteurs = new Map<Son, HTMLAudioElement>();
 
@@ -29,7 +32,7 @@ export function jouerSon(son: Son) {
   try {
     let lecteur = lecteurs.get(son);
     if (!lecteur) {
-      lecteur = new Audio(`/sons/${son}.ogg`);
+      lecteur = new Audio(`/sons/${son}.${SYNTHESE.includes(son) ? "wav" : "ogg"}`);
       lecteurs.set(son, lecteur);
     }
     lecteur.currentTime = 0; // deux coups rapprochés : on relance le son depuis le début
