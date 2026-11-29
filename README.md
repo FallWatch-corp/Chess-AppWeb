@@ -172,6 +172,7 @@ Copie uniquement le dossier `deploy/` sur la machine :
 ```text
 deploy/
 ├── compose.yml      # les deux services, à partir des images ghcr.io
+├── Caddyfile        # la configuration de Caddy, utilisée seulement avec le profil public
 └── .env.example     # les variables attendues
 ```
 
@@ -254,6 +255,8 @@ Les ports 80 et 443 doivent être ouverts sur la machine. Ensuite, depuis `deplo
 docker compose --profile public up -d     # démarre l'API, le client et Caddy
 docker compose --profile public down      # arrête tout, Caddy compris
 ```
+
+Attention : avec le profil `public`, `deploy/compose.yml` publie quand même les ports 3000 (API) et 5173 (client). Ils répondent en HTTP direct, sans passer par Caddy ni par HTTPS. Dans le pare-feu de la machine, garde donc ouverts seulement les ports 22 (SSH), 80 et 443. Les lier à `127.0.0.1` dans `compose.yml` serait une autre solution, qui n'est pas faite ici.
 
 Caddy garde ses certificats dans le volume `caddy_data` : ils survivent à `down`, mais pas à `down -v`. Évite de supprimer ce volume à répétition, car Let's Encrypt limite le nombre de certificats délivrés pour un même nom.
 
@@ -407,6 +410,7 @@ Un socket perd ses salons à chaque déconnexion. Le client redemande donc `part
 - **Deuxième onglet : permis.** Un joueur peut ouvrir la même partie dans plusieurs onglets ou appareils. Fermer un onglet ne le met pas hors ligne tant qu'un autre reste ouvert, puisqu'on compte les joueurs et non les sockets. Les actions passent par HTTP et le serveur refuse un coup hors tour : deux onglets ne peuvent pas jouer deux fois.
 - **Nombre de spectateurs.** Il arrive avec la présence, donc se met à jour à chaque arrivée ou départ, et s'affiche à tous (joueurs et spectateurs). Le créateur et les deux joueurs ne comptent pas. **Deux onglets :** un spectateur connecté compte **une seule fois**, quel que soit son nombre d'onglets (on le reconnaît à son compte). Un anonyme compte **une fois par onglet** : rien ne permet de savoir que deux connexions anonymes viennent de la même personne.
 - Côté client, l'indicateur s'affiche à côté de l'adversaire ; un spectateur le voit à côté des deux joueurs. Si notre propre connexion tombe, l'indicateur disparaît jusqu'à la reconnexion, plutôt que d'afficher une information périmée.
+- **Connexion perdue et retour.** Quand notre propre connexion tombe, la page affiche en haut « Connexion perdue, reconnexion… » (seulement après une première connexion réussie, donc pas pendant le chargement). Quand un joueur revient après plus d'une seconde hors ligne, son indicateur affiche « reconnecté » pendant 4 secondes, puis repasse à « en ligne » ; sous une seconde, on ne dit rien de spécial, parce qu'à son arrivée un adversaire est « hors ligne » pendant 100 à 200 ms avant d'ouvrir sa connexion. Le bandeau et l'indicateur sont des zones `role="status"` : un lecteur d'écran annonce leurs changements.
 
 ### Le délai de retour (60 secondes)
 
@@ -498,3 +502,4 @@ Joueurs et spectateurs discutent sous l'échiquier, en salle d'attente, pendant 
 - **Historique limité.** Seuls les 50 derniers messages sont envoyés en arrivant ; les plus anciens restent en base mais ne sont pas affichés.
 - **Deux sources pour l'affichage.** La réponse HTTP et la diffusion mettent toutes deux la page à jour ; si elles arrivaient dans le désordre, un état plus ancien pourrait s'afficher brièvement.
 - **Cookie de session `Secure` non testé.** En production, le cookie `oauth_state` est couvert par un test (`server/tests/auth.test.js`), mais pas le cookie de session posé par `writeSession` dans `server/session.js` : le retirer ne ferait échouer aucun test. Il faudrait un test de `/api/auth/callback` qui simule la réponse de GitHub.
+- **Annonces de présence : ce qui reste de #64.** Le serveur ne connaît que deux états, `en_ligne` et `hors_ligne`. Quatre choses ne sont pas faites et sont suivies dans l'issue #100, hors de la v2 : l'état « Absent » (un joueur qui a quitté l'onglet, avec `visibilitychange`), l'état « Connexion instable » (la latence), la cause de la déconnexion et un anti-rebond d'environ une seconde côté serveur. Sans cet anti-rebond, la présence est recalculée et envoyée à chaque déconnexion, même très courte : l'adversaire peut voir « hors ligne » pendant un instant.
