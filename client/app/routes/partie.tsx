@@ -318,6 +318,8 @@ function BandeauJoueur({
     const etaitHorsLigne = avant.current === false;
     avant.current = enLigne;
     if (enLigne === false) horsLigneDepuis.current = Date.now();
+    // Moins d'une seconde hors ligne ne compte pas comme un départ : à l'arrivée de l'adversaire,
+    // il est « hors ligne » pendant 100 à 200 ms avant d'ouvrir sa connexion.
     const longtemps = Date.now() - horsLigneDepuis.current > 1000;
     if (!etaitHorsLigne || !enLigne || !longtemps) return;
     setRevenu(true);
