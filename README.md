@@ -1,6 +1,6 @@
 # Chess-AppWeb
 
-Application web d'échecs en ligne : on se connecte avec GitHub, on crée une partie privée en choisissant sa cadence, on partage son code, et on joue contre la personne qui l'a reçu. Chaque joueur a un classement Elo.
+Application web d'échecs en ligne : on se connecte avec GitHub, on crée une partie privée en choisissant sa cadence, on partage son code, et on joue contre la personne qui l'a reçu. Chaque joueur a un classement Elo par catégorie de cadence : bullet, blitz, rapide et quotidien.
 
 | Partie | Technologies |
 | --- | --- |
@@ -15,6 +15,7 @@ Le dépôt est un monorepo npm avec deux *workspaces* : `server` et `client`. Un
 - [Déployer avec Docker](#déployer-avec-docker)
 - [Règles des échecs : chess.js](#règles-des-échecs--chessjs)
 - [Cadences](#cadences)
+- [Classements Elo par catégorie](#classements-elo-par-catégorie)
 - [Temps réel : Socket.IO](#temps-réel--socketio)
 
 ---
@@ -338,7 +339,7 @@ Sur l'accueil, « Rejoindre » ne rejoint plus tout de suite. La page appelle d'
 
 ### En base
 
-La table `parties` garde seulement l'id, dans la colonne `cadence` (`TEXT NOT NULL DEFAULT '10+0'`). Le serveur retrouve la catégorie et les temps dans la liste à chaque lecture. Une base créée avant les cadences reçoit la colonne au démarrage (`ALTER TABLE` dans `server/repository/db.js`), et ses parties passent en `10+0`.
+La table `parties` garde seulement l'id, dans la colonne `cadence` (`TEXT NOT NULL DEFAULT '10+0'`). Le serveur retrouve la catégorie et les temps dans la liste à chaque lecture. Une base créée avant les cadences reçoit la colonne au démarrage (`ALTER TABLE` dans `server/repository/db.js`), et ses parties passent en `quotidien` : elles n'avaient pas de pendule, donc pas de limite de temps (#71).
 
 ### Les parties quotidiennes
 
@@ -364,6 +365,28 @@ C'est le **serveur qui fait foi**. Le client ne fait qu'afficher.
 - **Avec le délai de retour de 60 secondes** : les deux s'appliquent. Si la pendule tombe pendant le délai, la partie est perdue au temps, et le délai qui expire ensuite ne change plus rien.
 - **Côté client**, `GET /api/parties/:id` et `partie:etat` contiennent `pendule: { blanc, noir }` : le temps restant de chacun **en millisecondes, mesuré au moment de l'envoi** (`null` en salle d'attente et en quotidien ; figé une fois la partie terminée, à 0 pour celui qui a perdu au temps). On envoie une durée plutôt qu'une heure : le navigateur note quand il l'a reçue et enlève le temps écoulé depuis, avec sa propre horloge. Une horloge en avance ou en retard ne fausse donc rien. Le premier rendu affiche la valeur reçue telle quelle, identique côté serveur et navigateur : pas d'erreur d'hydratation.
 - **L'affichage** : `m:ss`, les dixièmes sous 10 secondes, en rouge sous 20 secondes, mis en évidence pour le joueur au trait. Les joueurs comme les spectateurs la voient.
+
+## Classements Elo par catégorie
+
+Chaque joueur a **quatre classements** : Bullet, Blitz, Rapide et Quotidien. Ils commencent tous à 1000 et restent entre 100 et 3000. Une partie ne change que le classement de **sa** catégorie : gagner en bullet ne fait pas monter l'Elo en quotidien. La formule (`server/services/elo.js`) ne change pas ; seul le classement lu et écrit dépend de la catégorie.
+
+### En base
+
+```sql
+CREATE TABLE classements (
+  joueur          INTEGER NOT NULL REFERENCES joueurs(id),
+  categorie       TEXT NOT NULL CHECK (categorie IN ('bullet', 'blitz', 'rapide', 'quotidien')),
+  elo             INTEGER NOT NULL DEFAULT 1000 CHECK (elo BETWEEN 100 AND 3000),
+  parties_jouees  INTEGER NOT NULL DEFAULT 0 CHECK (parties_jouees >= 0),
+  PRIMARY KEY (joueur, categorie)
+);
+```
+
+Une ligne par joueur et par catégorie, plutôt qu'une colonne par catégorie : ajouter une catégorie ne demande pas de modifier la table.
+
+- **Création** : les quatre lignes sont créées avec le joueur, à sa première connexion, dans la même transaction (`trouverOuCreerJoueur` dans `server/repository/joueurs.js`).
+- **Fin de partie** (mat, pat, nulle, abandon, temps, délai de retour dépassé) : `terminerPartie` (`server/services/fin-partie.js`) lit l'Elo des deux joueurs **dans la catégorie de la partie**, et `enregistrerFinDePartie` écrit les nouveaux Elo et ajoute 1 à `parties_jouees` **dans la même transaction** que le résultat. Les colonnes `elo_blanc_avant`, `elo_blanc_apres`, etc. de `parties` gardent donc des Elo de cette catégorie.
+- **Migration** au démarrage (`server/repository/db.js`) : les joueurs inscrits avant les classements reçoivent leurs quatre lignes. Leur ancien Elo (`joueurs.elo`) devient leur Elo **Quotidien**, car leurs anciennes parties, sans pendule, sont classées Quotidien ; les autres catégories partent de 1000. `parties_jouees` compte les parties déjà terminées de chaque catégorie. Seules les lignes absentes sont créées : un redémarrage ne touche pas un classement existant. En attendant que l'API envoie les classements, `joueurs.elo` suit encore l'Elo de la dernière partie jouée, quelle que soit sa catégorie : c'est lui que lisent l'en-tête et la page de partie.
 
 ---
 
