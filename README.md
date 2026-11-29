@@ -256,6 +256,8 @@ docker compose --profile public up -d     # démarre l'API, le client et Caddy
 docker compose --profile public down      # arrête tout, Caddy compris
 ```
 
+Attention : avec le profil `public`, `deploy/compose.yml` publie quand même les ports 3000 (API) et 5173 (client). Ils répondent en HTTP direct, sans passer par Caddy ni par HTTPS. Dans le pare-feu de la machine, garde donc ouverts seulement les ports 22 (SSH), 80 et 443. Les lier à `127.0.0.1` dans `compose.yml` serait une autre solution, qui n'est pas faite ici.
+
 Caddy garde ses certificats dans le volume `caddy_data` : ils survivent à `down`, mais pas à `down -v`. Évite de supprimer ce volume à répétition, car Let's Encrypt limite le nombre de certificats délivrés pour un même nom.
 
 
