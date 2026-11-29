@@ -431,7 +431,23 @@ La page de partie joue un son pour chaque nouvel événement, chez les joueurs c
 
 **Si le navigateur bloque la lecture** (aucune interaction avec la page encore), `play()` rejette sa promesse : `jouerSon` (`client/app/sons/jouer-son.ts`) l'attrape et la partie continue sans son.
 
-**Les fichiers** (`client/public/sons/*.wav`) ne viennent d'aucune banque de sons : ils sont fabriqués par synthèse avec `client/scripts/generer-sons.mjs` (notes et bruit filtré, générateur à graine fixe : le script redonne toujours les mêmes fichiers). Ils sont créés pour ce projet et versés dans le domaine public ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.fr)). Pour les modifier : changer le script, puis `node scripts/generer-sons.mjs` depuis `client/`.
+**Les fichiers** (`client/public/sons/*.ogg`) sont de vrais sons enregistrés, tirés de deux packs de [Kenney](https://www.kenney.nl) publiés sous licence [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.fr) (domaine public : utilisation libre, mention facultative). Les licences d'origine sont copiées à côté des fichiers (`LICENCE-kenney-*.txt`). Les fichiers sont seulement renommés, pas modifiés.
+
+| Son | Fichier d'origine | Pack |
+| --- | --- | --- |
+| `deplacement` | `chip-lay-1.ogg` | [Casino Audio](https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips) |
+| `capture` | `chips-collide-1.ogg` | Casino Audio |
+| `roque` | `chips-stack-1.ogg` | Casino Audio |
+| `promotion` | `confirmation_001.ogg` | [Interface Sounds](https://opengameart.org/content/interface-sounds) |
+| `echec` | `glass_001.ogg` | Interface Sounds |
+| `mat` | `confirmation_003.ogg` | Interface Sounds |
+| `pat` | `question_002.ogg` | Interface Sounds |
+| `debut` | `confirmation_002.ogg` | Interface Sounds |
+| `fin` | `close_002.ogg` | Interface Sounds |
+| `illegal` | `error_003.ogg` | Interface Sounds |
+| `temps-faible` | `tick_001.ogg` | Interface Sounds |
+
+Le format Ogg Vorbis est lu par Chrome, Edge, Firefox et Safari (depuis Safari 17, macOS 14 et iOS 17).
 
 ---
 

@@ -29,7 +29,7 @@ export function jouerSon(son: Son) {
   try {
     let lecteur = lecteurs.get(son);
     if (!lecteur) {
-      lecteur = new Audio(`/sons/${son}.wav`);
+      lecteur = new Audio(`/sons/${son}.ogg`);
       lecteurs.set(son, lecteur);
     }
     lecteur.currentTime = 0; // deux coups rapprochés : on relance le son depuis le début

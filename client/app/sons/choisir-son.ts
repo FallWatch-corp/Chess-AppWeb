@@ -1,5 +1,5 @@
 // Quel son jouer ? Fonctions pures (sans navigateur), testées dans client/tests/choisir-son.test.mjs.
-// Chaque nom correspond à un fichier client/public/sons/<nom>.wav.
+// Chaque nom correspond à un fichier client/public/sons/<nom>.ogg.
 
 export type Son =
   | "deplacement"
