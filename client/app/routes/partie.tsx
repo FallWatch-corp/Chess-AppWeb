@@ -30,7 +30,9 @@ type Partie = {
   coups: string[];
   fin: Fin | null;
   cadence: Cadence;
-  echeance: string | null; // date limite du prochain coup en quotidien (texte ISO), null sinon
+  echeance: string | null; // instant où le joueur au trait perd au temps (texte ISO), null en salle d'attente
+  // temps restant de chaque joueur en millisecondes, mesuré à l'envoi ; null en salle d'attente et en quotidien
+  pendule: { blanc: number; noir: number } | null;
 };
 
 type EloPartie = { avant: number; apres: number };
@@ -164,6 +166,7 @@ function PartieEnCours({
 }) {
   const [theme, setTheme] = useThemeEchiquier();
   const fetcher = useFetcher<typeof action>();
+  const [brouillon, setBrouillon] = useState<{ de: string; vers: string; promotion?: "q"; fenApres: string } | null>(null);
   // comme sur l'échiquier : l'adversaire en haut, moi en bas
   const moi = partie.couleur ?? "blanc";
   const adversaire = moi === "blanc" ? "noir" : "blanc";
@@ -178,8 +181,11 @@ function PartieEnCours({
   // si le coup est refusé, la pièce revient donc à sa place.
   // (fenApres est vide quand le coup nous paraît illégal : on garde alors la position actuelle)
   const fenOptimiste = fetcher.formData?.get("fenApres");
-  const fen = typeof fenOptimiste === "string" && fenOptimiste !== "" ? fenOptimiste : partie.fen;
-  const peutJouer = enCours && partie.trait === partie.couleur && fetcher.state === "idle";
+  const fenSansBrouillon = typeof fenOptimiste === "string" && fenOptimiste !== "" ? fenOptimiste : partie.fen;
+  // avec un brouillon, on montre la position après le coup en attente (l'aperçu)
+  const fen = brouillon ? brouillon.fenApres : fenSansBrouillon;
+  // tant qu'un brouillon attend, l'échiquier est verrouillé : on confirme ou on annule d'abord
+  const peutJouer = enCours && partie.trait === partie.couleur && fetcher.state === "idle" && !brouillon;
   // Pièces prises et avantage matériel, calculés sur la position affichée
   const materiel = calculerMateriel(fen);
 
@@ -197,6 +203,11 @@ function PartieEnCours({
     } catch {
       // coup illégal : on l'envoie quand même, le serveur répondra 422
     }
+    // En quotidien, on garde le coup en brouillon : il part seulement avec « Confirmer ».
+    if (partie.cadence.categorie === "quotidien" && fenApres !== "") {
+      setBrouillon({ de: coup.de, vers: coup.vers, promotion: coup.promotion, fenApres });
+      return true;
+    }
     // pas besoin d'attendre : la page se met à jour quand le loader a rechargé la partie
     void fetcher.submit(
       { de: coup.de, vers: coup.vers, promotion: coup.promotion ?? "", numero: partie.coups.length, fenApres },
@@ -204,6 +215,44 @@ function PartieEnCours({
     );
     return fenApres !== "";
   }
+
+  function confirmer() {
+    if (!brouillon) return;
+    // le même envoi qu'avant, mais avec le coup gardé dans le brouillon
+    void fetcher.submit(
+      {
+        de: brouillon.de,
+        vers: brouillon.vers,
+        promotion: brouillon.promotion ?? "",
+        numero: partie.coups.length,
+        fenApres: brouillon.fenApres,
+      },
+      { method: "post" },
+    );
+    setBrouillon(null);
+  }
+
+  function annuler() {
+    // on vide la boîte : la pièce revient à sa place et on peut choisir un autre coup
+    setBrouillon(null);
+  }
+
+  // Clavier : « Entrée » confirme, « Échap » annule, seulement quand un brouillon attend.
+  useEffect(() => {
+    if (!brouillon) return;
+    function surTouche(e: KeyboardEvent) {
+      // dans le clavardage, Entrée envoie le message : on ne touche pas au coup
+      if (e.target instanceof HTMLInputElement) return;
+      if (e.key === "Escape") {
+        annuler();
+      } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
+        // si un bouton a le focus, Entrée le « clique » déjà : on évite de confirmer deux fois
+        confirmer();
+      }
+    }
+    window.addEventListener("keydown", surTouche);
+    return () => window.removeEventListener("keydown", surTouche);
+  }, [brouillon]);
 
   const erreur = fetcher.state === "idle" ? fetcher.data?.erreur : null;
 
@@ -217,7 +266,10 @@ function PartieEnCours({
       ) : (
         <p className="text-lg font-medium">{messageTrait}</p>
       )}
-      {enCours && partie.echeance && <TempsPourJouer echeance={partie.echeance} />}
+      {/* toutes les cadences ont une échéance, mais seul le quotidien l'affiche ainsi ; les autres ont la pendule */}
+      {enCours && partie.cadence.categorie === "quotidien" && partie.echeance && (
+        <TempsPourJouer echeance={partie.echeance} />
+      )}
       <p className="text-sm text-gray-500">{libelleCadence(partie.cadence)}</p>
       {!partie.couleur && <p className="text-sm text-gray-500">Vous regardez cette partie en spectateur.</p>}
       <Spectateurs presence={presence} />
@@ -228,6 +280,7 @@ function PartieEnCours({
         materiel={materiel[adversaire]}
         enLigne={presence ? presence[adversaire] === "en_ligne" : undefined}
         echeance={enCours ? presence?.echeances[adversaire] : null}
+        pendule={partie.pendule?.[adversaire]}
       />
       <Echiquier
         fen={fen}
@@ -242,7 +295,26 @@ function PartieEnCours({
         materiel={materiel[moi]}
         enLigne={presence && !partie.couleur ? presence[moi] === "en_ligne" : undefined}
         echeance={enCours && !partie.couleur ? presence?.echeances[moi] : null}
+        pendule={partie.pendule?.[moi]}
       />
+      {brouillon && (
+        <div role="group" aria-label="Confirmer le coup" className="flex w-full max-w-140 gap-3">
+          <button
+            type="button"
+            onClick={confirmer}
+            className="min-h-11 flex-1 rounded bg-green-700 px-4 py-2 font-medium text-white hover:bg-green-800"
+          >
+            Confirmer
+          </button>
+          <button
+            type="button"
+            onClick={annuler}
+            className="min-h-11 flex-1 rounded border border-gray-400 px-4 py-2 font-medium hover:bg-gray-100"
+          >
+            Annuler
+          </button>
+        </div>
+      )}
       {enCours && partie.couleur && (
         <button
           type="button"
@@ -306,6 +378,7 @@ function BandeauJoueur({
   materiel,
   enLigne,
   echeance,
+  pendule,
 }: {
   joueur: JoueurPartie | null;
   couleur: Couleur;
@@ -313,6 +386,7 @@ function BandeauJoueur({
   materiel: Materiel;
   enLigne?: boolean;
   echeance?: number | null;
+  pendule?: number;
 }) {
   const avant = useRef(enLigne);
   const horsLigneDepuis = useRef(0);
@@ -358,7 +432,10 @@ function BandeauJoueur({
         {enLigne === false && echeance && <CompteARebours echeance={echeance} />}
         <PiecesPrises prises={materiel.prises} avantage={materiel.avantage} />
       </div>
-      {trait === couleur && <span className="text-sm text-gray-500">au trait</span>}
+      <div className="flex items-center gap-3">
+        {trait === couleur && <span className="text-sm text-gray-500">au trait</span>}
+        {pendule !== undefined && <Pendule restant={pendule} tourne={trait === couleur} couleur={couleur} />}
+      </div>
     </div>
   );
 }
@@ -377,6 +454,45 @@ function CompteARebours({ echeance }: { echeance: number }) {
   return (
     <span role="timer" className="text-sm text-red-600">
       Déconnecté : <span className="font-mono">{affichage}</span> pour revenir, sinon défaite par abandon
+    </span>
+  );
+}
+
+// La pendule d'un joueur. restant est le temps mesuré par le serveur à l'envoi de l'état :
+// on enlève le temps écoulé depuis sa réception, mesuré avec l'horloge locale. Une horloge
+// décalée ne fausse donc rien, car seule la durée compte. Le premier rendu affiche restant tel quel,
+// le même côté serveur et navigateur : pas d'erreur d'hydratation.
+function Pendule({ restant, tourne, couleur }: { restant: number; tourne: boolean; couleur: Couleur }) {
+  const [ecoule, setEcoule] = useState(0);
+
+  // À chaque nouvel état (un coup, un retour sur la page), on repart de la nouvelle mesure.
+  useEffect(() => {
+    setEcoule(0);
+    if (!tourne) return;
+    const recuLe = Date.now();
+    const minuterie = setInterval(() => setEcoule(Date.now() - recuLe), 100);
+    return () => clearInterval(minuterie);
+  }, [restant, tourne]);
+
+  const ms = Math.max(0, restant - (tourne ? ecoule : 0));
+  // Arrondi vers le bas : une pendule n'affiche jamais plus que ce qui reste.
+  const secondes = Math.floor(ms / 1000);
+  const mmss = `${Math.floor(secondes / 60)}:${String(secondes % 60).padStart(2, "0")}`;
+  // sous 10 s, les dixièmes, pour voir la fin arriver
+  const affichage = ms < 10_000 ? `${mmss}.${Math.floor((ms % 1000) / 100)}` : mmss;
+
+  const couleurs = !tourne
+    ? "bg-gray-100 text-gray-500"
+    : ms < 20_000
+      ? "bg-red-600 text-white"
+      : "bg-gray-900 text-white";
+  return (
+    <span
+      role="timer"
+      aria-label={`Pendule des ${couleur === "blanc" ? "blancs" : "noirs"}`}
+      className={`rounded px-3 py-1 font-mono text-xl tabular-nums ${couleurs}`}
+    >
+      {affichage}
     </span>
   );
 }

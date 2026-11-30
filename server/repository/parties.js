@@ -1,5 +1,5 @@
 const db = require('./db.js');
-const { mettreAJourElo } = require('./joueurs.js');
+const { classerPartie } = require('./joueurs.js');
 
 const insertPartie = db.prepare(`
   INSERT INTO parties (code, createur, fen, cadence) VALUES (?, ?, ?, ?)
@@ -8,34 +8,36 @@ const insertPartie = db.prepare(`
 
 const selectParId = db.prepare(`
   SELECT id, code, createur, blanc, noir, fen, statut, cadence, resultat, cause,
-         elo_blanc_avant, elo_blanc_apres, elo_noir_avant, elo_noir_apres, echeance
+         elo_blanc_avant, elo_blanc_apres, elo_noir_avant, elo_noir_apres, echeance, temps_blanc, temps_noir
   FROM parties WHERE id = ?
 `);
 
 const selectParCode = db.prepare(`
-  SELECT id, code, createur, blanc, noir, fen, statut, cadence, echeance
+  SELECT id, code, createur, blanc, noir, fen, statut, cadence, echeance, temps_blanc, temps_noir
   FROM parties WHERE code = ?
 `);
 
 // Le WHERE statut = 'en_attente' est important : si deux joueurs rejoignent
 // en meme temps, seulement le premier va modifier la ligne.
 const updateDemarrer = db.prepare(`
-  UPDATE parties SET blanc = ?, noir = ?, statut = 'en_cours', echeance = ?
+  UPDATE parties SET blanc = ?, noir = ?, statut = 'en_cours', echeance = ?, temps_blanc = ?, temps_noir = ?
   WHERE id = ? AND statut = 'en_attente'
 `);
 
 // Le WHERE fen = ? fait comme pour demarrer : si deux coups arrivent en meme temps
 // sur la meme position, seulement le premier modifie la ligne.
 const updateFen = db.prepare(`
-  UPDATE parties SET fen = ?, echeance = ?
+  UPDATE parties SET fen = ?, echeance = ?, temps_blanc = ?, temps_noir = ?
   WHERE id = ? AND fen = ? AND statut = 'en_cours'
 `);
 
 // Pour un abandon, les deux FEN valent null : la position ne change pas
 // et on ne vérifie pas qu'elle est restée la même (l'abandon vaut quelle que soit la position).
+// De même, sans coup (abandon, temps), la pendule garde ses valeurs ; un coup qui termine la partie l'enregistre.
 const updateTerminer = db.prepare(`
   UPDATE parties
   SET fen = COALESCE(?, fen), statut = 'terminee', resultat = ?, cause = ?,
+      echeance = COALESCE(?, echeance), temps_blanc = COALESCE(?, temps_blanc), temps_noir = COALESCE(?, temps_noir),
       elo_blanc_avant = ?, elo_blanc_apres = ?,
       elo_noir_avant = ?, elo_noir_apres = ?,
       terminee_le = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
@@ -98,16 +100,16 @@ function trouverPartieParCode(code) {
 }
 
 // Retourne false si la partie n'était plus en attente.
-function demarrerPartie({ id, blancId, noirId, echeance = null }) {
-  return updateDemarrer.run(blancId, noirId, echeance, id).changes === 1;
+function demarrerPartie({ id, blancId, noirId, echeance = null, tempsBlanc = null, tempsNoir = null }) {
+  return updateDemarrer.run(blancId, noirId, echeance, tempsBlanc, tempsNoir, id).changes === 1;
 }
 
 // La nouvelle FEN et le coup sont enregistrés ensemble ou pas du tout.
 // Retourne false si la position a changé entre-temps (rien n'est enregistré).
-function enregistrerCoup({ id, ancienneFen, nouvelleFen, coup, echeance = null }) {
+function enregistrerCoup({ id, ancienneFen, nouvelleFen, coup, echeance = null, tempsBlanc = null, tempsNoir = null }) {
   db.exec('BEGIN');
   try {
-    if (updateFen.run(nouvelleFen, echeance, id, ancienneFen).changes !== 1) {
+    if (updateFen.run(nouvelleFen, echeance, tempsBlanc, tempsNoir, id, ancienneFen).changes !== 1) {
       db.exec('ROLLBACK');
       return false;
     }
@@ -122,19 +124,22 @@ function enregistrerCoup({ id, ancienneFen, nouvelleFen, coup, echeance = null }
 
 // Fin de partie : le dernier coup (s'il y en a un), la position, le statut, le résultat,
 // la cause et les deux nouveaux Elo sont enregistrés ensemble ou pas du tout.
+// Les Elo sont ceux de la catégorie de la partie (#71) : les autres classements ne bougent pas.
 // resultat : 'blanc', 'noir' ou 'nulle'.
 // cause : 'mat', 'abandon', 'temps' (quotidien), ou pour une nulle 'pat', 'materiel_insuffisant',
 // 'repetition', 'cinquante_coups'. Une nulle au temps (gagnant sans matériel pour mater) garde 'temps'.
-// Sans coup (abandon), ancienneFen, nouvelleFen et coup sont absents.
+// Sans coup (abandon, temps), ancienneFen, nouvelleFen, coup et la pendule sont absents.
 // Retourne false si la partie n'était plus en cours (rien n'est enregistré).
 function enregistrerFinDePartie({
   id, ancienneFen = null, nouvelleFen = null, coup, resultat, cause,
-  blancId, noirId, eloBlancAvant, eloBlancApres, eloNoirAvant, eloNoirApres,
+  echeance = null, tempsBlanc = null, tempsNoir = null,
+  categorie, blancId, noirId, eloBlancAvant, eloBlancApres, eloNoirAvant, eloNoirApres,
 }) {
   db.exec('BEGIN');
   try {
     const modifie = updateTerminer.run(
       nouvelleFen, resultat, cause,
+      echeance, tempsBlanc, tempsNoir,
       eloBlancAvant, eloBlancApres, eloNoirAvant, eloNoirApres,
       id, ancienneFen,
     ).changes;
@@ -143,8 +148,8 @@ function enregistrerFinDePartie({
       return false;
     }
     if (coup) insertCoup.run(id, id, coup);
-    mettreAJourElo(blancId, eloBlancApres);
-    mettreAJourElo(noirId, eloNoirApres);
+    classerPartie(blancId, categorie, eloBlancApres);
+    classerPartie(noirId, categorie, eloNoirApres);
     db.exec('COMMIT');
     return true;
   } catch (erreur) {

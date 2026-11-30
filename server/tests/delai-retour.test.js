@@ -10,7 +10,8 @@ process.env.DELAI_RETOUR_MS = '300';
 
 const app = require('../app.js');
 const db = require('../repository/db.js');
-const { trouverOuCreerJoueur, trouverJoueurParId } = require('../repository/joueurs.js');
+const { trouverOuCreerJoueur } = require('../repository/joueurs.js');
+const { eloDans } = require('./helpers/classements.js');
 const { creerPartie, rejoindrePartie } = require('../services/parties.js');
 const { abandonner } = require('../services/fin-partie.js');
 const { demarrerServeur, cookiePour, connecterSocket, attendreQue } = require('./helpers/temps-reel.js');
@@ -71,8 +72,8 @@ test('sans retour à temps, le joueur déconnecté perd par abandon et les Elo c
   assert.equal(etat.fin.resultat, 'blanc');
   assert.equal(etat.fin.cause, 'abandon');
   assert.deepEqual(partieEnBase(id), { statut: 'terminee', resultat: 'blanc', cause: 'abandon' });
-  assert.equal(trouverJoueurParId(blanc.id).elo, 1010);
-  assert.equal(trouverJoueurParId(noir.id).elo, 990);
+  assert.equal(eloDans(blanc.id, 'rapide'), 1010);
+  assert.equal(eloDans(noir.id, 'rapide'), 990);
 });
 
 test('un joueur qui revient à temps continue la partie', { timeout: 5000 }, async (t) => {
@@ -128,8 +129,8 @@ test('si les deux joueurs sont déconnectés, le premier dont le délai expire p
   assert.equal(etat.fin.cause, 'abandon');
   await pause(400);
   assert.deepEqual(partieEnBase(id), { statut: 'terminee', resultat: 'noir', cause: 'abandon' });
-  assert.equal(trouverJoueurParId(blanc.id).elo, 990);
-  assert.equal(trouverJoueurParId(noir.id).elo, 1010);
+  assert.equal(eloDans(blanc.id, 'rapide'), 990);
+  assert.equal(eloDans(noir.id, 'rapide'), 1010);
 });
 
 test('pas de délai en salle d\'attente', { timeout: 5000 }, async (t) => {

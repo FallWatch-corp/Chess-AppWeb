@@ -14,7 +14,8 @@ process.env.DELAI_RETOUR_MS = '300';
 const request = require('supertest');
 const app = require('../app.js');
 const db = require('../repository/db.js');
-const { trouverOuCreerJoueur, trouverJoueurParId } = require('../repository/joueurs.js');
+const { trouverOuCreerJoueur } = require('../repository/joueurs.js');
+const { eloDans } = require('./helpers/classements.js');
 const { creerPartie, rejoindrePartie } = require('../services/parties.js');
 const { jouerCoup } = require('../services/coups.js');
 const { peutMater, verifierEcheances } = require('../services/echeances.js');
@@ -78,14 +79,27 @@ test('peutMater : non avec le roi seul ou avec un seul fou ou cavalier, oui sino
   }
 });
 
-test('en quotidien, l\'échéance est posée à 24 h quand l\'adversaire rejoint ; aucune dans les autres cadences', () => {
+test('en quotidien, l\'échéance est posée à 24 h quand l\'adversaire rejoint, sans pendule', () => {
   const avant = Date.now();
-  const quotidienne = nouvellePartie();
+  const { id } = nouvellePartie();
   const apres = Date.now();
-  const directe = nouvellePartie('3+2');
 
-  assertDans24h(enBase(quotidienne.id).echeance, avant, apres);
-  assert.equal(enBase(directe.id).echeance, null);
+  const partie = db.prepare('SELECT echeance, temps_blanc, temps_noir FROM parties WHERE id = ?').get(id);
+  assertDans24h(partie.echeance, avant, apres);
+  assert.equal(partie.temps_blanc, null);
+  assert.equal(partie.temps_noir, null);
+});
+
+test('en 3+2, chaque joueur reçoit 3 min quand l\'adversaire rejoint, et les blancs ont jusqu\'à dans 3 min', () => {
+  const avant = Date.now();
+  const { id } = nouvellePartie('3+2');
+  const apres = Date.now();
+
+  const partie = db.prepare('SELECT echeance, temps_blanc, temps_noir FROM parties WHERE id = ?').get(id);
+  assert.equal(partie.temps_blanc, 180000);
+  assert.equal(partie.temps_noir, 180000);
+  const ms = Date.parse(partie.echeance);
+  assert.ok(ms >= avant + 180000 && ms <= apres + 180000, partie.echeance);
 });
 
 test('l\'échéance est envoyée au client', async () => {
@@ -124,8 +138,8 @@ test('échéance dépassée : le camp au trait perd au temps, et les Elo changen
   assert.ok(terminees.includes(id));
   const partie = enBase(id);
   assert.deepEqual([partie.statut, partie.resultat, partie.cause], ['terminee', 'noir', 'temps']);
-  assert.equal(trouverJoueurParId(blanc.id).elo, 990);
-  assert.equal(trouverJoueurParId(noir.id).elo, 1010);
+  assert.equal(eloDans(blanc.id, 'quotidien'), 990);
+  assert.equal(eloDans(noir.id, 'quotidien'), 1010);
 });
 
 test('échéance dépassée avec les noirs au trait : les blancs gagnent', () => {

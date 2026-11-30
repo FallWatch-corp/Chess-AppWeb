@@ -13,8 +13,9 @@ const DELAI = 6000;
 process.env.DELAI_RETOUR_MS = String(DELAI);
 
 const db = require('../repository/db.js');
-const { trouverOuCreerJoueur, trouverJoueurParId } = require('../repository/joueurs.js');
+const { trouverOuCreerJoueur } = require('../repository/joueurs.js');
 const { creerPartie, rejoindrePartie } = require('../services/parties.js');
+const { eloDans } = require('./helpers/classements.js');
 const { cookiePour, connecterSocket, attendreQue } = require('./helpers/temps-reel.js');
 
 async function portLibre() {
@@ -143,8 +144,8 @@ test('un délai expiré pendant l\'arrêt termine la partie par abandon au déma
   }
 
   assert.deepEqual(partieEnBase(partie.id), { statut: 'terminee', resultat: 'blanc', cause: 'abandon' });
-  assert.equal(trouverJoueurParId(partie.blanc.id).elo, 1010);
-  assert.equal(trouverJoueurParId(partie.noir.id).elo, 990);
+  assert.equal(eloDans(partie.blanc.id, 'rapide'), 1010);
+  assert.equal(eloDans(partie.noir.id, 'rapide'), 990);
   assert.deepEqual(delaisEnBase(partie.id), []);
 });
 

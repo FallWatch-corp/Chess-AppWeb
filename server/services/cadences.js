@@ -1,3 +1,6 @@
+// Chaque catégorie a son propre classement Elo (#71). Cet ordre est celui de l'affichage.
+const CATEGORIES = ['bullet', 'blitz', 'rapide', 'quotidien'];
+
 // Les seules cadences possibles. Le client envoie un id de cette liste, jamais un temps.
 // base et incrément sont en secondes. Pour quotidien, base est le temps par coup (24 h), pas le temps de la partie.
 const CADENCES = [
@@ -18,14 +21,9 @@ function trouverCadence(id) {
   return CADENCES.find((cadence) => cadence.id === id);
 }
 
-// Date limite du prochain coup : dans 24 h pour une partie quotidienne, aucune sinon.
-// maintenant est un paramètre pour pouvoir le fixer dans les tests.
-function prochaineEcheance(cadenceId, maintenant = new Date()) {
-  const cadence = trouverCadence(cadenceId);
-  if (cadence.categorie === 'quotidien') {
-    return new Date(maintenant.getTime() + cadence.base * 1000).toISOString();
-  }
-  return null;
+// La catégorie d'une partie, à partir de l'id de sa cadence (colonne parties.cadence).
+function categorieDe(idCadence) {
+  return trouverCadence(idCadence).categorie;
 }
 
-module.exports = { CADENCES, trouverCadence, prochaineEcheance };
+module.exports = { CADENCES, CATEGORIES, trouverCadence, categorieDe };

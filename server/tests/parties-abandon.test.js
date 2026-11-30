@@ -7,7 +7,8 @@ utiliserBaseTemporaire();
 const request = require('supertest');
 const app = require('../app.js');
 const db = require('../repository/db.js');
-const { trouverOuCreerJoueur, trouverJoueurParId } = require('../repository/joueurs.js');
+const { trouverOuCreerJoueur } = require('../repository/joueurs.js');
+const { eloDans } = require('./helpers/classements.js');
 const { creerPartie, rejoindrePartie } = require('../services/parties.js');
 const { appConnectee } = require('./helpers/session.js');
 
@@ -43,8 +44,8 @@ test('abandonner fait perdre le joueur et gagner l\'adversaire, les deux Elo son
   assert.equal(reponse.status, 200);
   assert.equal(reponse.body.statut, 'terminee');
   assert.deepEqual({ ...partieEnBase(id) }, { statut: 'terminee', resultat: 'noir', cause: 'abandon' });
-  assert.equal(trouverJoueurParId(blanc.id).elo, 990);
-  assert.equal(trouverJoueurParId(noir.id).elo, 1010);
+  assert.equal(eloDans(blanc.id, 'rapide'), 990);
+  assert.equal(eloDans(noir.id, 'rapide'), 1010);
 });
 
 test('on peut abandonner même quand ce n\'est pas son tour', async () => {
@@ -73,8 +74,8 @@ test('abandonner une partie déjà terminée répond 409 et ne change plus les E
 
   assert.equal(reponse.status, 409);
   assert.equal(reponse.body.erreur, 'La partie est terminée.');
-  assert.equal(trouverJoueurParId(blanc.id).elo, 990);
-  assert.equal(trouverJoueurParId(noir.id).elo, 1010);
+  assert.equal(eloDans(blanc.id, 'rapide'), 990);
+  assert.equal(eloDans(noir.id, 'rapide'), 1010);
 });
 
 test('abandonner une partie qui n\'a pas commencé répond 409', async () => {
