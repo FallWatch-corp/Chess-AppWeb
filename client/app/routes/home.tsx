@@ -1,4 +1,6 @@
-import { Form, Link, redirect, useNavigation, useRouteLoaderData } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Form, Link, redirect, useNavigate, useNavigation, useRouteLoaderData } from "react-router";
+import { io, type Socket } from "socket.io-client";
 import type { Route } from "./+types/home";
 import type { loader as rootLoader } from "../root";
 import { appelerApi } from "../api.server";
@@ -83,7 +85,7 @@ export default function Home({ loaderData, actionData }: Route.ComponentProps) {
   if (!racine?.joueur) {
     return (
       <main className="container mx-auto flex flex-col items-center gap-6 p-8">
-        <h1 className="text-2xl font-semibold">Jouer une partie privée</h1>
+        <h1 className="text-2xl font-semibold">Jouer</h1>
         <p className="text-gray-500">Connectez-vous pour jouer.</p>
       </main>
     );
@@ -91,7 +93,7 @@ export default function Home({ loaderData, actionData }: Route.ComponentProps) {
 
   return (
     <main className="container mx-auto flex flex-col items-center gap-6 p-8">
-      <h1 className="text-2xl font-semibold">Jouer une partie privée</h1>
+      <h1 className="text-2xl font-semibold">Jouer</h1>
       {parties.length > 0 && (
         <section className="flex flex-col items-center gap-2">
           <h2 className="text-lg font-semibold">Mes parties à reprendre</h2>
@@ -109,6 +111,9 @@ export default function Home({ loaderData, actionData }: Route.ComponentProps) {
           </ul>
         </section>
       )}
+      <RechercheJoueur urlApi={racine.urlApi} cadences={cadences} />
+
+      <h2 className="text-lg font-semibold">Créer une partie privée</h2>
       <Form method="post" className="flex flex-col gap-3">
         <input type="hidden" name="intent" value="creer" />
         {Object.entries(categoriesCadences).map(([categorie, libelle]) => (
@@ -171,5 +176,102 @@ export default function Home({ loaderData, actionData }: Route.ComponentProps) {
         </p>
       )}
     </main>
+  );
+}
+
+type EtatRecherche = { attenteMs: number; fenetre: number };
+
+// « Rechercher un joueur » : le serveur garde la file d'attente et choisit l'adversaire
+// (server/services/recherche.js). On n'envoie que la cadence ; l'identité vient du cookie.
+function RechercheJoueur({ urlApi, cadences }: { urlApi: string; cadences: Cadence[] }) {
+  const navigate = useNavigate();
+  const [cadence, setCadence] = useState("10+0");
+  // null = pas de recherche ; la cadence cherchée sinon (le socket n'est ouvert que pendant la recherche).
+  const [cherchee, setCherchee] = useState<string | null>(null);
+  const [etat, setEtat] = useState<EtatRecherche | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  // Pour que le bouton Annuler puisse parler au socket ouvert par l'effet.
+  const socketRef = useRef<Socket | null>(null);
+
+  useEffect(() => {
+    if (!cherchee) return;
+    const socket = io(urlApi, { withCredentials: true });
+    socketRef.current = socket;
+    const arreter = (texte: string | null) => {
+      setCherchee(null);
+      setEtat(null);
+      setMessage(texte);
+    };
+
+    let dejaConnecte = false;
+    socket.on("connect", () => {
+      // La file vit en mémoire sur le serveur : après une coupure (ou un redémarrage), notre place est perdue.
+      if (dejaConnecte) {
+        socket.emit("recherche:annuler");
+        return arreter("La connexion a été coupée : la recherche est interrompue, relancez-la.");
+      }
+      dejaConnecte = true;
+      socket.emit("recherche:lancer", cherchee, (reponse: { erreur?: string }) => {
+        if (reponse.erreur) arreter(reponse.erreur);
+      });
+    });
+    socket.on("recherche:etat", (nouveau: EtatRecherche) => setEtat(nouveau));
+    socket.on("recherche:annulee", () => arreter(null)); // annulée depuis un autre onglet
+    socket.on("recherche:trouvee", ({ partieId }: { partieId: number }) => navigate(`/parties/${partieId}`));
+
+    // Quitter la page ferme le socket ; le serveur nous retire de la file s'il ne reste aucune connexion.
+    return () => {
+      socketRef.current = null;
+      socket.disconnect();
+    };
+  }, [cherchee, urlApi, navigate]);
+
+  if (cherchee) {
+    const secondes = Math.floor((etat?.attenteMs ?? 0) / 1000);
+    return (
+      <section className="flex flex-col items-center gap-2">
+        <p role="status">
+          Recherche en cours… <span className="font-mono">{Math.floor(secondes / 60)}:{String(secondes % 60).padStart(2, "0")}</span>
+        </p>
+        {etat && <p className="text-sm text-gray-500">Adversaires de ±{etat.fenetre} Elo</p>}
+        <button
+          type="button"
+          onClick={() => {
+            // On prévient le serveur (et nos autres onglets) ; le socket se ferme ensuite, au nettoyage de l'effet.
+            socketRef.current?.emit("recherche:annuler");
+            setCherchee(null);
+            setEtat(null);
+          }}
+          className="rounded border px-4 py-2 hover:bg-gray-100"
+        >
+          Annuler
+        </button>
+      </section>
+    );
+  }
+
+  return (
+    <section className="flex flex-col items-center gap-2">
+      <h2 className="text-lg font-semibold">Rechercher un joueur</h2>
+      <div className="flex gap-2">
+        <label htmlFor="cadence-recherche" className="sr-only">Cadence</label>
+        <select id="cadence-recherche" value={cadence} onChange={(e) => setCadence(e.target.value)} className="rounded border px-3 py-2">
+          {cadences.map((c) => (
+            <option key={c.id} value={c.id}>{libelleCadence(c)}</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => {
+            setMessage(null);
+            setCherchee(cadence);
+          }}
+          className="rounded bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"
+        >
+          Rechercher un joueur
+        </button>
+      </div>
+      {message && <p role="alert" className="text-red-600">{message}</p>}
+    </section>
   );
 }
