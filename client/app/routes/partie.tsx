@@ -6,6 +6,7 @@ import { appelerApi } from "../api.server";
 import { CAUSES, formaterVariation } from "../fin-partie";
 import { useThemeEchiquier } from "../hooks/useThemeEchiquier";
 import { Echiquier } from "../echiquier/Echiquier";
+import { casesRefus } from "../echiquier/refus";
 import { SelecteurTheme } from "../echiquier/SelecteurTheme";
 import { ORDRE, calculerMateriel, type Materiel, type TypePiece } from "../pieces-prises";
 import { usePartieEnDirect, type Presence } from "../hooks/usePartieEnDirect";
@@ -166,6 +167,9 @@ function PartieEnCours({
   const [theme, setTheme] = useThemeEchiquier();
   const fetcher = useFetcher<typeof action>();
   const [brouillon, setBrouillon] = useState<{ de: string; vers: string; promotion?: "q"; fenApres: string } | null>(null);
+  // Le dernier coup envoyé, pour savoir quelles cases montrer en rouge s'il est refusé.
+  const envoi = useRef<{ fen: string; de: string; vers: string } | null>(null);
+  const [casesEnRouge, setCasesEnRouge] = useState<string[]>([]);
   // comme sur l'échiquier : l'adversaire en haut, moi en bas
   const moi = partie.couleur ?? "blanc";
   const adversaire = moi === "blanc" ? "noir" : "blanc";
@@ -208,6 +212,7 @@ function PartieEnCours({
       return true;
     }
     // pas besoin d'attendre : la page se met à jour quand le loader a rechargé la partie
+    envoi.current = { fen: partie.fen, de: coup.de, vers: coup.vers };
     void fetcher.submit(
       { de: coup.de, vers: coup.vers, promotion: coup.promotion ?? "", numero: partie.coups.length, fenApres },
       { method: "post" },
@@ -218,6 +223,7 @@ function PartieEnCours({
   function confirmer() {
     if (!brouillon) return;
     // le même envoi qu'avant, mais avec le coup gardé dans le brouillon
+    envoi.current = { fen: partie.fen, de: brouillon.de, vers: brouillon.vers };
     void fetcher.submit(
       {
         de: brouillon.de,
@@ -255,6 +261,24 @@ function PartieEnCours({
 
   const erreur = fetcher.state === "idle" ? fetcher.data?.erreur : null;
 
+  // Coup refusé par le serveur (illégal localement ou non) : la case de départ, et celle du roi
+  // s'il reste en échec, passent au rouge 0,5 s. Seulement chez moi : l'adversaire ne reçoit jamais de refus.
+  // Le message d'erreur reste affiché en dessous : la couleur n'est pas la seule information.
+  useEffect(() => {
+    if (fetcher.state !== "idle" || !envoi.current) return;
+    const { fen: fenAvant, de, vers } = envoi.current;
+    envoi.current = null;
+    if (!fetcher.data?.erreur) return; // coup accepté : jamais de rouge
+    setCasesEnRouge(casesRefus(fenAvant, de, vers));
+  }, [fetcher.state, fetcher.data]);
+
+  // À part : un nouvel envoi ne doit pas annuler l'effacement (le rouge resterait affiché).
+  useEffect(() => {
+    if (casesEnRouge.length === 0) return;
+    const minuterie = setTimeout(() => setCasesEnRouge([]), 500);
+    return () => clearTimeout(minuterie);
+  }, [casesEnRouge]);
+
   return (
     <main className="container mx-auto flex flex-col items-center gap-4 p-8">
       <div role="status" className="text-amber-700 dark:text-amber-400 empty:hidden">
@@ -286,6 +310,7 @@ function PartieEnCours({
         couleur={partie.couleur}
         theme={theme}
         onCoup={peutJouer ? jouer : undefined}
+        casesEnRouge={casesEnRouge}
       />
       <BandeauJoueur
         joueur={partie[moi]}
