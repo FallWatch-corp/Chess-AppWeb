@@ -10,12 +10,15 @@ const { utiliserBaseTemporaire } = require('./helpers/base-temporaire.js');
 
 utiliserBaseTemporaire();
 
+const request = require('supertest');
+const app = require('../app.js');
 const db = require('../repository/db.js');
 const { trouverOuCreerJoueur, lireClassements } = require('../repository/joueurs.js');
 const { creerPartie, rejoindrePartie } = require('../services/parties.js');
 const { abandonner } = require('../services/fin-partie.js');
 const { verifierEcheances } = require('../services/echeances.js');
 const { CATEGORIES } = require('../services/cadences.js');
+const { appConnectee } = require('./helpers/session.js');
 const { eloDans, fixerElo } = require('./helpers/classements.js');
 
 let compteur = 7100;
@@ -90,6 +93,86 @@ test('une partie quotidienne perdue au temps ne modifie que le classement quotid
   // les blancs étaient au trait : ils perdent au temps
   assert.deepEqual(elos(blanc.id), { bullet: 1000, blitz: 1000, rapide: 1000, quotidien: 990 });
   assert.deepEqual(elos(noir.id), { bullet: 1000, blitz: 1000, rapide: 1000, quotidien: 1010 });
+});
+
+test('la page de partie et la salle d\'attente montrent l\'Elo dans la catégorie de la partie', async () => {
+  const blanc = nouveauJoueur();
+  const noir = nouveauJoueur();
+  fixerElo(blanc.id, 'blitz', 1300);
+  fixerElo(noir.id, 'blitz', 1250);
+
+  const enAttente = creerPartie(blanc.id, '5+0');
+  const attente = await request(appConnectee(app, blanc.id)).get(`/api/parties/${enAttente.id}`);
+  assert.deepEqual(attente.body.createur, { nom: blanc.nom, elo: 1300, provisoire: true });
+
+  const apercu = await request(appConnectee(app, noir.id)).get(`/api/parties/code/${enAttente.code}`);
+  assert.deepEqual(apercu.body.createur, { nom: blanc.nom, elo: 1300, provisoire: true });
+
+  rejoindrePartie(noir.id, enAttente.code, () => true);
+  const blitz = await request(appConnectee(app, blanc.id)).get(`/api/parties/${enAttente.id}`);
+  assert.equal(blitz.body.blanc.elo, 1300);
+  assert.equal(blitz.body.noir.elo, 1250);
+
+  // la même paire en rapide : 1000 chacun
+  const { id: rapide } = nouvellePartie('10+0', blanc, noir);
+  const enRapide = await request(appConnectee(app, blanc.id)).get(`/api/parties/${rapide}`);
+  assert.equal(enRapide.body.blanc.elo, 1000);
+  assert.equal(enRapide.body.noir.elo, 1000);
+});
+
+test('un classement est provisoire tant que le joueur a joué moins de 10 parties dans la catégorie', async () => {
+  const joueur = nouveauJoueur();
+  db.prepare("UPDATE classements SET parties_jouees = 9 WHERE joueur = ? AND categorie = 'bullet'").run(joueur.id);
+  db.prepare("UPDATE classements SET parties_jouees = 10 WHERE joueur = ? AND categorie = 'blitz'").run(joueur.id);
+
+  const { body } = await request(appConnectee(app, joueur.id)).get('/api/moi');
+
+  assert.deepEqual(body.classements.bullet, { elo: 1000, partiesJouees: 9, provisoire: true });
+  assert.deepEqual(body.classements.blitz, { elo: 1000, partiesJouees: 10, provisoire: false });
+});
+
+test('/api/moi donne les quatre classements après des parties de catégories différentes', async () => {
+  const joueur = nouveauJoueur();
+  abandonner(nouvellePartie('1+0', joueur).id, joueur.id); // bullet perdue
+  const blitz = nouvellePartie('3+0', joueur);
+  abandonner(blitz.id, blitz.noir.id); // blitz gagnée
+
+  const { body } = await request(appConnectee(app, joueur.id)).get('/api/moi');
+
+  assert.deepEqual(Object.keys(body.classements), CATEGORIES);
+  assert.equal(body.classements.bullet.elo, 990);
+  assert.equal(body.classements.blitz.elo, 1010);
+  assert.equal(body.classements.rapide.elo, 1000);
+  assert.equal(body.classements.quotidien.elo, 1000);
+});
+
+test('l\'historique peut être filtré par catégorie', async () => {
+  const joueur = nouveauJoueur();
+  const blitz = nouvellePartie('3+2', joueur);
+  abandonner(blitz.id, blitz.noir.id);
+  const rapide = nouvellePartie('15+10', joueur);
+  abandonner(rapide.id, joueur.id);
+  const client = request(appConnectee(app, joueur.id));
+
+  const toutes = await client.get('/api/parties');
+  assert.deepEqual(toutes.body.map((p) => p.id).sort(), [blitz.id, rapide.id].sort());
+
+  const seulementBlitz = await request(appConnectee(app, joueur.id)).get('/api/parties?categorie=blitz');
+  assert.equal(seulementBlitz.status, 200);
+  assert.deepEqual(seulementBlitz.body.map((p) => p.id), [blitz.id]);
+  assert.equal(seulementBlitz.body[0].cadence.categorie, 'blitz');
+  assert.deepEqual([seulementBlitz.body[0].eloAvant, seulementBlitz.body[0].eloApres], [1000, 1010]);
+
+  const aucune = await request(appConnectee(app, joueur.id)).get('/api/parties?categorie=bullet');
+  assert.deepEqual(aucune.body, []);
+});
+
+test('un filtre de catégorie inconnu répond 400', async () => {
+  const joueur = nouveauJoueur();
+
+  const reponse = await request(appConnectee(app, joueur.id)).get('/api/parties?categorie=classique');
+
+  assert.equal(reponse.status, 400);
 });
 
 test('la migration classe les anciennes parties en Quotidien et y reporte l\'Elo existant', () => {

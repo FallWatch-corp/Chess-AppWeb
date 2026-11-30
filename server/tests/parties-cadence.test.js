@@ -92,7 +92,7 @@ test('GET /api/parties/code/:code montre le créateur et la cadence avant de rej
 
   assert.equal(reponse.status, 200);
   // seulement ce qu'il faut pour décider : ni id interne, ni position, ni code
-  assert.deepEqual(reponse.body, { createur: 'alice', cadence: BLITZ_3_2 });
+  assert.deepEqual(reponse.body, { createur: { nom: 'alice', elo: 1000, provisoire: true }, cadence: BLITZ_3_2 });
 });
 
 test('GET /api/parties/code/:code accepte le code en minuscules, avec des espaces', async () => {

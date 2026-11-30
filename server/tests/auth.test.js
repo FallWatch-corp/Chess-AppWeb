@@ -12,6 +12,7 @@ process.env.URL_CLIENT = 'http://client.test';
 const request = require('supertest');
 const app = require('../app.js');
 const { COOKIE_NAME } = require('../session.js');
+const { CLASSEMENTS_DE_DEPART } = require('./helpers/classements.js');
 
 afterEach(() => mock.restoreAll());
 
@@ -65,7 +66,7 @@ test('une connexion réussie crée la session et ramène au client', async () =>
 
   const moi = await request(app).get('/api/moi').set('Cookie', cookieSession);
   assert.equal(moi.status, 200);
-  assert.deepEqual(moi.body, { nom: 'octocat', elo: 1000 });
+  assert.deepEqual(moi.body, { nom: 'octocat', classements: CLASSEMENTS_DE_DEPART });
 });
 
 test('si le joueur refuse chez GitHub, il revient au client avec une erreur et sans session', async () => {

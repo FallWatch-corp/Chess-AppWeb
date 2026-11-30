@@ -3,6 +3,7 @@ import type { Route } from "./+types/home";
 import type { loader as rootLoader } from "../root";
 import { appelerApi } from "../api.server";
 import { categoriesCadences, formaterCadence, libelleCadence, type Cadence } from "../cadence";
+import { formaterElo } from "../classements";
 
 type PartieEnCours = { id: number; statut: "en_attente" | "en_cours" };
 
@@ -28,7 +29,9 @@ export async function action({ request }: Route.ActionArgs) {
     if (!reponse.ok) {
       throw new Response("Le serveur ne répond pas correctement.", { status: 502 });
     }
-    const apercu: { createur: string; cadence: Cadence } = await reponse.json();
+    // l'Elo du créateur est celui de la catégorie de la partie (#71)
+    const apercu: { createur: { nom: string; elo: number; provisoire: boolean }; cadence: Cadence } =
+      await reponse.json();
     return { apercu: { code, ...apercu } };
   }
 
@@ -154,7 +157,11 @@ export default function Home({ loaderData, actionData }: Route.ComponentProps) {
       {actionData?.apercu && (
         <>
           <p className="text-gray-500">
-            Partie de {actionData.apercu.createur} · {libelleCadence(actionData.apercu.cadence)}
+            Partie de {actionData.apercu.createur.nom} ({categoriesCadences[actionData.apercu.cadence.categorie]}{" "}
+            <span className="font-mono">
+              {formaterElo(actionData.apercu.createur.elo, actionData.apercu.createur.provisoire)}
+            </span>
+            ) · {libelleCadence(actionData.apercu.cadence)}
           </p>
           <Form method="post" className="flex flex-col gap-3">
             <input type="hidden" name="code" value={actionData.apercu.code} />
