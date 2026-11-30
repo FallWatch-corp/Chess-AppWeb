@@ -11,8 +11,12 @@ type Props = {
   theme: IdTheme;
   // absent = échiquier en lecture seule (pas mon tour, partie finie, coup en cours d'envoi)
   onCoup?: (coup: Coup) => boolean;
+  // cases à montrer en rouge (coup refusé), voir refus.ts
+  casesEnRouge?: string[];
 };
 
+// Opaque et soulignée d'un cadre : le rouge se voit sur les quatre thèmes, Ardoise compris.
+const STYLE_REFUS: CSSProperties = { background: "rgba(220, 38, 38, 0.85)", boxShadow: "inset 0 0 0 3px #7f1d1d" };
 const STYLE_SELECTION: CSSProperties = { background: "rgba(255, 213, 0, 0.45)" };
 // un point au centre d'une case vide, un anneau autour d'une pièce qu'on peut prendre
 const STYLE_CIBLE: CSSProperties = {
@@ -26,7 +30,7 @@ const STYLE_PRISE: CSSProperties = {
 
 // Affiche la position de la partie, vue du côté du joueur.
 // On joue en glissant une pièce, ou en cliquant sur la pièce puis sur la case d'arrivée.
-export function Echiquier({ fen, couleur, theme, onCoup }: Props) {
+export function Echiquier({ fen, couleur, theme, onCoup, casesEnRouge = [] }: Props) {
   const { caseClaire, caseFoncee } = THEMES[theme];
   const monPrefixe = couleur === "noir" ? "b" : "w";
   // On retient la position au moment du clic : si elle change (mon coup, celui de
@@ -53,6 +57,7 @@ export function Echiquier({ fen, couleur, theme, onCoup }: Props) {
       squareStyles[coup.to] = coup.captured ? STYLE_PRISE : STYLE_CIBLE;
     }
   }
+  for (const c of casesEnRouge) squareStyles[c] = STYLE_REFUS;
 
   function cliquerCase({ piece, square }: { piece: { pieceType: string } | null; square: string }) {
     if (!onCoup) return;
