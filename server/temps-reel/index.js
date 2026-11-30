@@ -7,6 +7,7 @@ const { ErreurApi } = require('../services/erreur-api.js');
 const { enregistrerIo, diffuserPartie } = require('./diffusion.js');
 const { diffuserPresence } = require('./presence.js');
 const { reprendreDelais } = require('./delai-retour.js');
+const { demarrerRecherche, brancherRecherche } = require('./recherche.js');
 
 function brancherTempsReel(serveurHttp) {
   // credentials: true pour que le navigateur envoie le cookie de session ;
@@ -18,6 +19,8 @@ function brancherTempsReel(serveurHttp) {
   enregistrerIo(io);
   reprendreDelais((partieId) => diffuserPartie(partieId).catch(console.error));
 
+  demarrerRecherche(io);
+
   io.use(authentifierSocket);
 
   io.on('connection', (socket) => {
@@ -25,6 +28,7 @@ function brancherTempsReel(serveurHttp) {
 
     // Salon personnel : servira pour la présence, la déconnexion au /logout et les notifications.
     if (socket.data.joueur) void socket.join(`joueur:${socket.data.joueur.id}`);
+    brancherRecherche(io, socket);
 
     // Le client demande à suivre une partie. Les salons sont perdus à chaque déconnexion :
     // le client doit refaire cette demande à chaque (re)connexion.
