@@ -58,12 +58,17 @@ const selectTerminees = db.prepare(`
   ORDER BY p.terminee_le DESC, p.id DESC
 `);
 
-// Les parties d'un joueur qui ne sont pas terminées (en attente d'un adversaire ou en cours).
+// Les parties d'un joueur qui ne sont pas terminées (en attente d'un adversaire ou en cours),
+// avec les noms des joueurs (null en attente) et le dernier coup (null avant le premier).
 const selectEnCours = db.prepare(`
-  SELECT id, statut
-  FROM parties
-  WHERE statut IN ('en_attente', 'en_cours') AND (createur = ? OR blanc = ? OR noir = ?)
-  ORDER BY id DESC
+  SELECT p.id, p.statut, p.blanc, p.noir, p.fen, p.cadence, p.echeance,
+         jb.nom AS nom_blanc, jn.nom AS nom_noir,
+         (SELECT coup FROM coups WHERE partie = p.id ORDER BY ordre DESC LIMIT 1) AS dernier_coup
+  FROM parties p
+  LEFT JOIN joueurs jb ON jb.id = p.blanc
+  LEFT JOIN joueurs jn ON jn.id = p.noir
+  WHERE p.statut IN ('en_attente', 'en_cours') AND (p.createur = ? OR p.blanc = ? OR p.noir = ?)
+  ORDER BY p.id DESC
 `);
 
 // Les parties quotidiennes dont la date limite du prochain coup est passée.

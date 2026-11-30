@@ -17,6 +17,10 @@ async function diffuserPartie(partieId) {
   for (const s of sockets) {
     s.emit('partie:etat', etatPartie(partie, s.data.joueur?.id ?? null));
   }
+  // Le salon personnel des deux joueurs : leur liste de parties (accueil, en-tête) est à recharger.
+  for (const joueurId of [partie.blanc, partie.noir]) {
+    if (joueurId) io.to(`joueur:${joueurId}`).emit('parties:maj');
+  }
 }
 
 module.exports = { enregistrerIo, diffuserPartie };
