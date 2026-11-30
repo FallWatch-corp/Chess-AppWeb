@@ -14,7 +14,8 @@ process.env.DELAI_RETOUR_MS = '300';
 const request = require('supertest');
 const app = require('../app.js');
 const db = require('../repository/db.js');
-const { trouverOuCreerJoueur, trouverJoueurParId } = require('../repository/joueurs.js');
+const { trouverOuCreerJoueur } = require('../repository/joueurs.js');
+const { eloDans } = require('./helpers/classements.js');
 const { creerPartie, rejoindrePartie } = require('../services/parties.js');
 const { jouerCoup } = require('../services/coups.js');
 const { verifierEcheances } = require('../services/echeances.js');
@@ -201,8 +202,8 @@ test('pendule tombée : le joueur au trait perd au temps, les Elo changent et sa
 
   const partie = enBase(id);
   assert.deepEqual([partie.statut, partie.resultat, partie.cause], ['terminee', 'noir', 'temps']);
-  assert.equal(trouverJoueurParId(blanc.id).elo, 990);
-  assert.equal(trouverJoueurParId(noir.id).elo, 1010);
+  assert.equal(eloDans(blanc.id, 'blitz'), 990);
+  assert.equal(eloDans(noir.id, 'blitz'), 1010);
   const { body } = await request(appConnectee(app, noir.id)).get(`/api/parties/${id}`);
   assert.deepEqual(body.pendule, { blanc: 0, noir: 180000 });
 });
@@ -273,8 +274,8 @@ test('pendule tombée pendant le délai de retour : la partie est perdue au temp
   const partie = enBase(id);
   assert.deepEqual([partie.resultat, partie.cause], ['noir', 'temps']);
   // les Elo n'ont changé qu'une fois
-  assert.equal(trouverJoueurParId(blanc.id).elo, 990);
-  assert.equal(trouverJoueurParId(noir.id).elo, 1010);
+  assert.equal(eloDans(blanc.id, 'blitz'), 990);
+  assert.equal(eloDans(noir.id, 'blitz'), 1010);
 });
 
 test('la pendule survit à un redémarrage : un nouveau processus termine la partie dont la pendule est tombée', () => {

@@ -127,8 +127,9 @@ test('GET /api/parties/code/:code sans session répond 401', async () => {
   assert.equal(reponse.status, 401);
 });
 
-test('une ancienne base sans colonne cadence reçoit la colonne, et ses parties passent en 10+0', () => {
+test('une ancienne base sans colonne cadence reçoit la colonne, et ses parties passent en quotidien', () => {
   // Base créée avant #65 : la table parties n'a pas de colonne cadence.
+  // Ses parties n'avaient pas de pendule, donc pas de limite de temps : elles sont classées Quotidien (#71).
   const chemin = path.join(mkdtempSync(path.join(tmpdir(), 'chess-appweb-ancienne-')), 'ancienne.db');
   const ancienne = new DatabaseSync(chemin);
   ancienne.exec(`
@@ -146,5 +147,5 @@ test('une ancienne base sans colonne cadence reçoit la colonne, et ses parties 
     { cwd: path.join(__dirname, '..'), env: { ...process.env, DATABASE_PATH: chemin }, encoding: 'utf8' },
   );
 
-  assert.equal(sortie.trim(), '10+0');
+  assert.equal(sortie.trim(), 'quotidien');
 });

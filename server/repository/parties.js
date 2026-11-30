@@ -1,5 +1,5 @@
 const db = require('./db.js');
-const { mettreAJourElo } = require('./joueurs.js');
+const { classerPartie } = require('./joueurs.js');
 
 const insertPartie = db.prepare(`
   INSERT INTO parties (code, createur, fen, cadence) VALUES (?, ?, ?, ?)
@@ -119,6 +119,7 @@ function enregistrerCoup({ id, ancienneFen, nouvelleFen, coup, echeance = null, 
 
 // Fin de partie : le dernier coup (s'il y en a un), la position, le statut, le résultat,
 // la cause et les deux nouveaux Elo sont enregistrés ensemble ou pas du tout.
+// Les Elo sont ceux de la catégorie de la partie (#71) : les autres classements ne bougent pas.
 // resultat : 'blanc', 'noir' ou 'nulle'.
 // cause : 'mat', 'abandon', 'temps' (quotidien), ou pour une nulle 'pat', 'materiel_insuffisant',
 // 'repetition', 'cinquante_coups'. Une nulle au temps (gagnant sans matériel pour mater) garde 'temps'.
@@ -127,7 +128,7 @@ function enregistrerCoup({ id, ancienneFen, nouvelleFen, coup, echeance = null, 
 function enregistrerFinDePartie({
   id, ancienneFen = null, nouvelleFen = null, coup, resultat, cause,
   echeance = null, tempsBlanc = null, tempsNoir = null,
-  blancId, noirId, eloBlancAvant, eloBlancApres, eloNoirAvant, eloNoirApres,
+  categorie, blancId, noirId, eloBlancAvant, eloBlancApres, eloNoirAvant, eloNoirApres,
 }) {
   db.exec('BEGIN');
   try {
@@ -142,8 +143,8 @@ function enregistrerFinDePartie({
       return false;
     }
     if (coup) insertCoup.run(id, id, coup);
-    mettreAJourElo(blancId, eloBlancApres);
-    mettreAJourElo(noirId, eloNoirApres);
+    classerPartie(blancId, categorie, eloBlancApres);
+    classerPartie(noirId, categorie, eloNoirApres);
     db.exec('COMMIT');
     return true;
   } catch (erreur) {

@@ -2,7 +2,19 @@ CREATE TABLE IF NOT EXISTS joueurs (
   id         INTEGER PRIMARY KEY,
   github_id  INTEGER NOT NULL UNIQUE,
   nom        TEXT NOT NULL,
+  -- Elo d'avant les classements par catégorie (#71). Il n'est plus mis à jour :
+  -- la migration de db.js le reprend une seule fois comme Elo Quotidien de départ.
   elo        INTEGER NOT NULL DEFAULT 1000 CHECK (elo BETWEEN 100 AND 3000)
+);
+
+-- Un classement Elo par joueur et par catégorie de cadence (#71).
+-- parties_jouees sert à marquer un classement « provisoire » (moins de 10 parties).
+CREATE TABLE IF NOT EXISTS classements (
+  joueur          INTEGER NOT NULL REFERENCES joueurs(id),
+  categorie       TEXT NOT NULL CHECK (categorie IN ('bullet', 'blitz', 'rapide', 'quotidien')),
+  elo             INTEGER NOT NULL DEFAULT 1000 CHECK (elo BETWEEN 100 AND 3000),
+  parties_jouees  INTEGER NOT NULL DEFAULT 0 CHECK (parties_jouees >= 0),
+  PRIMARY KEY (joueur, categorie)
 );
 
 CREATE TABLE IF NOT EXISTS parties (
