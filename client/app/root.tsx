@@ -11,6 +11,8 @@ import {
 
 import type { Route } from "./+types/root";
 import { obtenirJoueurConnecte } from "./api.server";
+import { CATEGORIES, formaterElo } from "./classements";
+import { categoriesCadences } from "./cadence";
 import "./app.css";
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -65,17 +67,29 @@ export default function App({ loaderData }: Route.ComponentProps) {
 
   return (
     <>
-      <header className="flex items-center justify-between border-b px-4 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
         <Link to="/" className="font-semibold">
           Chess-AppWeb
         </Link>
         {joueur ? (
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-3">
             <Link to="/historique" className="underline hover:no-underline">
               Historique
             </Link>
-            <span>
-              {joueur.nom} · <span className="font-mono">Elo {joueur.elo}</span>
+            {/* le nom, puis un Elo par catégorie (« 1000? » tant qu'il est provisoire) */}
+            <span className="flex flex-col items-end leading-tight">
+              <span>{joueur.nom}</span>
+              <span className="text-xs text-gray-500">
+                {CATEGORIES.map((categorie, i) => (
+                  <span key={categorie}>
+                    {i > 0 && " · "}
+                    {categoriesCadences[categorie]}{" "}
+                    <span className="font-mono">
+                      {formaterElo(joueur.classements[categorie].elo, joueur.classements[categorie].provisoire)}
+                    </span>
+                  </span>
+                ))}
+              </span>
             </span>
             {/* formulaire HTML classique : c'est l'API qui efface le cookie puis nous renvoie ici */}
             <form method="post" action={urlDeconnexion}>
