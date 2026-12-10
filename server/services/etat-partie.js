@@ -1,6 +1,7 @@
 const { listerCoups } = require('../repository/parties.js');
-const { trouverJoueurParId } = require('../repository/joueurs.js');
 const { trouverCadence } = require('./cadences.js');
+const { joueurDansCategorie } = require('./classements.js');
+const { penduleRestante } = require('./pendule.js');
 
 // L'état complet d'une partie, vu par joueurId (null pour un anonyme ou un spectateur).
 // Utilisé par HTTP (GET /api/parties/:id) et par Socket.IO : les deux envoient le même objet.
@@ -12,6 +13,9 @@ function etatPartie(partie, joueurId) {
   if (joueurId !== null && partie.noir === joueurId) couleur = 'noir';
 
   const { id, statut, fen } = partie;
+  const cadence = trouverCadence(partie.cadence);
+  // L'Elo affiché est celui de la catégorie de la partie (#71) : un joueur n'a pas le même en blitz et en quotidien.
+  const joueur = (joueurId) => joueurDansCategorie(joueurId, cadence.categorie);
   return {
     id,
     // Seul le créateur voit le code : un spectateur qui l'aurait pourrait prendre la place de l'adversaire.
@@ -21,13 +25,16 @@ function etatPartie(partie, joueurId) {
     fen,
     // dans une FEN, le 2e champ dit qui doit jouer : w (blancs) ou b (noirs)
     trait: fen.split(' ')[1] === 'b' ? 'noir' : 'blanc',
-    blanc: joueurPublic(partie.blanc),
-    noir: joueurPublic(partie.noir),
+    // le créateur est connu dès la salle d'attente, avant que les couleurs soient tirées
+    createur: joueur(partie.createur),
+    blanc: joueur(partie.blanc),
+    noir: joueur(partie.noir),
     coups: listerCoups(id),
     fin: finPublique(partie),
-    cadence: trouverCadence(partie.cadence),
-    // date limite du prochain coup en quotidien (texte ISO), null sinon
+    cadence,
+    // instant où le joueur au trait perd au temps (texte ISO), null en salle d'attente
     echeance: partie.echeance,
+    pendule: penduleRestante(partie),
   };
 }
 
@@ -41,13 +48,6 @@ function finPublique(partie) {
     eloBlanc: { avant: partie.elo_blanc_avant, apres: partie.elo_blanc_apres },
     eloNoir: { avant: partie.elo_noir_avant, apres: partie.elo_noir_apres },
   };
-}
-
-// null tant que personne n'a cette couleur (partie en attente)
-function joueurPublic(joueurId) {
-  if (joueurId === null) return null;
-  const { nom, elo } = trouverJoueurParId(joueurId);
-  return { nom, elo };
 }
 
 module.exports = { etatPartie };

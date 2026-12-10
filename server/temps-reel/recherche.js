@@ -12,7 +12,10 @@ function demarrerRecherche(io) {
 function tour(io) {
   try {
     for (const { partieId, joueurs } of associer()) {
-      for (const joueurId of joueurs) io.to(`joueur:${joueurId}`).emit('recherche:trouvee', { partieId });
+      for (const joueurId of joueurs) {
+        if (partieId) io.to(`joueur:${joueurId}`).emit('recherche:trouvee', { partieId });
+        else io.to(`joueur:${joueurId}`).emit('recherche:annulee', { erreur: 'La partie n\'a pas pu être créée, relancez la recherche.' });
+      }
     }
     for (const { joueurId, attenteMs, fenetre } of etats()) {
       io.to(`joueur:${joueurId}`).emit('recherche:etat', { attenteMs, fenetre });
@@ -31,6 +34,7 @@ function brancherRecherche(io, socket) {
     if (!joueur) return repondre({ erreur: 'Vous devez être connecté pour rechercher un joueur.' });
     try {
       chercher(joueur.id, cadence);
+      socket.data.recherche = true; // voir disconnect
       repondre({ ok: true });
       tour(io); // sans attendre la seconde suivante
     } catch (erreur) {
@@ -49,12 +53,14 @@ function brancherRecherche(io, socket) {
     if (typeof repondre === 'function') repondre({ ok: true });
   });
 
-  // Plus aucune connexion ouverte (onglets fermés, déconnexion) : on sort de la file.
+  // Plus aucune page de recherche ouverte (onglet fermé, lien vers une autre page) : on sort de la file.
+  // On ne compte que les sockets qui ont lancé une recherche : une page de partie ouverte ailleurs
+  // est aussi dans joueur:<id>, et le garderait dans la file (partie créée contre un absent).
   socket.on('disconnect', async () => {
     const joueur = socket.data.joueur;
-    if (!joueur) return;
+    if (!joueur || !socket.data.recherche) return;
     const restants = await io.in(`joueur:${joueur.id}`).fetchSockets();
-    if (restants.length === 0) annuler(joueur.id);
+    if (!restants.some((s) => s.data.recherche)) annuler(joueur.id);
   });
 }
 

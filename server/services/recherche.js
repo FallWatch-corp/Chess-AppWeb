@@ -1,5 +1,5 @@
-const { trouverCadence } = require('./cadences.js');
-const { trouverJoueurParId } = require('../repository/joueurs.js');
+const { trouverCadence, categorieDe } = require('./cadences.js');
+const { lireClassement } = require('../repository/joueurs.js');
 const { creerPartie, rejoindrePartie } = require('./parties.js');
 const { ErreurApi } = require('./erreur-api.js');
 
@@ -13,13 +13,13 @@ function fenetre(attenteMs) {
   return Math.min(100 + 50 * Math.floor(attenteMs / 10_000), 400);
 }
 
-// L'Elo est relu en base : le client n'envoie que la cadence.
+// L'Elo (celui de la catégorie de la cadence, #71) est relu en base : le client n'envoie que la cadence.
 // Relancer (autre onglet, autre cadence) remplace la recherche ; même cadence = on garde l'ancienneté.
 function chercher(joueurId, cadence, maintenant = Date.now()) {
   if (!trouverCadence(cadence)) throw new ErreurApi(400, 'Cadence inconnue.');
   const avant = file.get(joueurId);
   const depuis = avant?.cadence === cadence ? avant.depuis : maintenant;
-  file.set(joueurId, { joueurId, elo: trouverJoueurParId(joueurId).elo, cadence, depuis });
+  file.set(joueurId, { joueurId, elo: lireClassement(joueurId, categorieDe(cadence)).elo, cadence, depuis });
 }
 
 function annuler(joueurId) {
@@ -34,6 +34,7 @@ function etats(maintenant = Date.now()) {
 }
 
 // Associe tout ce qui peut l'être et renvoie les parties créées : [{ partieId, joueurs: [a, b] }].
+// partieId vaut null si la création a échoué : les deux joueurs sont déjà sortis de la file, il faut les prévenir.
 // Deux joueurs vont ensemble si même cadence et écart d'Elo dans la fenêtre des deux (la plus petite).
 // Le plus ancien choisit en premier, et prend le plus proche en Elo.
 // Aucun await : rien ne peut modifier la file entre le choix et le retrait, donc jamais deux parties pour un joueur.
@@ -52,10 +53,16 @@ function associer(maintenant = Date.now()) {
 
     file.delete(a.joueurId);
     file.delete(meilleur.joueurId);
-    // Les couleurs sont tirées au hasard par rejoindrePartie, comme pour une partie privée.
-    const { code } = creerPartie(a.joueurId, a.cadence);
-    const { id } = rejoindrePartie(meilleur.joueurId, code);
-    parties.push({ partieId: id, joueurs: [a.joueurId, meilleur.joueurId] });
+    const joueurs = [a.joueurId, meilleur.joueurId];
+    try {
+      // Les couleurs sont tirées au hasard par rejoindrePartie, comme pour une partie privée.
+      const { code } = creerPartie(a.joueurId, a.cadence);
+      const { id } = rejoindrePartie(meilleur.joueurId, code);
+      parties.push({ partieId: id, joueurs });
+    } catch (erreur) {
+      console.error('Création de la partie impossible :', erreur);
+      parties.push({ partieId: null, joueurs });
+    }
   }
   return parties;
 }

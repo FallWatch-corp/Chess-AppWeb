@@ -1,6 +1,6 @@
 # Chess-AppWeb
 
-Application web d'échecs en ligne : on se connecte avec GitHub, on crée une partie privée en choisissant sa cadence, on partage son code, et on joue contre la personne qui l'a reçu. Chaque joueur a un classement Elo.
+Application web d'échecs en ligne : on se connecte avec GitHub, on crée une partie privée en choisissant sa cadence, on partage son code, et on joue contre la personne qui l'a reçu. Chaque joueur a un classement Elo par catégorie de cadence : bullet, blitz, rapide et quotidien.
 
 | Partie | Technologies |
 | --- | --- |
@@ -15,6 +15,8 @@ Le dépôt est un monorepo npm avec deux *workspaces* : `server` et `client`. Un
 - [Déployer avec Docker](#déployer-avec-docker)
 - [Règles des échecs : chess.js](#règles-des-échecs--chessjs)
 - [Cadences](#cadences)
+- [Classements Elo par catégorie](#classements-elo-par-catégorie)
+- [Les sons](#les-sons)
 - [Temps réel : Socket.IO](#temps-réel--socketio)
 
 ---
@@ -123,7 +125,7 @@ Le site et l'API sont alors aux mêmes adresses qu'avec `npm run dev`. La base e
 ## Lancer les tests
 
 ```bash
-npm test                              # tests d'intégration de l'API
+npm test                              # tests d'intégration de l'API, puis tests du client
 npm run lint                          # ESLint sur l'API et le client
 npm run typecheck --workspace=client  # vérification TypeScript du client
 ```
@@ -136,6 +138,8 @@ Ces commandes ne demandent ni `server/.env` ni application OAuth :
 - les tests du temps réel (`server/tests/temps-reel.test.js` et `server/tests/clavardage.test.js`) démarrent un vrai serveur HTTP + Socket.IO sur un port libre et s'y connectent avec `socket.io-client`, avec un vrai cookie signé (`server/tests/helpers/temps-reel.js`).
 
 Pour lancer un seul fichier : `node --test tests/parties-coups.test.js` depuis le dossier `server`.
+
+Côté client, `npm test -w client` teste le choix du son (`client/tests/choisir-son.test.mjs`). Node 24 lit directement le fichier TypeScript (il retire les types au chargement) : pas de compilation ni d'outil de test en plus.
 
 **Intégration continue** (`.github/workflows/ci.yml`) : les tests tournent à chaque push sur `main` et sur chaque pull request. Sur `main`, si les tests passent, les images de l'API et du client sont publiées sur ghcr.io.
 
@@ -172,6 +176,7 @@ Copie uniquement le dossier `deploy/` sur la machine :
 ```text
 deploy/
 ├── compose.yml      # les deux services, à partir des images ghcr.io
+├── Caddyfile        # la configuration de Caddy, utilisée seulement avec le profil public
 └── .env.example     # les variables attendues
 ```
 
@@ -255,6 +260,8 @@ docker compose --profile public up -d     # démarre l'API, le client et Caddy
 docker compose --profile public down      # arrête tout, Caddy compris
 ```
 
+Attention : avec le profil `public`, `deploy/compose.yml` publie quand même les ports 3000 (API) et 5173 (client). Ils répondent en HTTP direct, sans passer par Caddy ni par HTTPS. Dans le pare-feu de la machine, garde donc ouverts seulement les ports 22 (SSH), 80 et 443. Les lier à `127.0.0.1` dans `compose.yml` serait une autre solution, qui n'est pas faite ici.
+
 Caddy garde ses certificats dans le volume `caddy_data` : ils survivent à `down`, mais pas à `down -v`. Évite de supprimer ce volume à répétition, car Let's Encrypt limite le nombre de certificats délivrés pour un même nom.
 
 
@@ -311,7 +318,7 @@ Comme la position et la liste des coups sont en base, une partie survit à un re
 | Rapide | `10+0`, `15+0`, `15+10` |
 | Quotidien | `quotidien` : 1 jour pour chaque coup (voir [Les parties quotidiennes](#les-parties-quotidiennes)) |
 
-La pendule qui décompte le temps des parties en direct viendra avec #58 ; pour l'instant, leur cadence est enregistrée et affichée.
+En direct (bullet, blitz, rapide), chaque joueur a une pendule : voir [La pendule](#la-pendule).
 
 ### Une seule liste, côté serveur
 
@@ -325,29 +332,125 @@ Le client n'envoie qu'un **identifiant** de cette liste, jamais un temps : il ne
 | --- | --- |
 | `GET /api/cadences` | La liste complète. Publique (pas besoin d'être connecté). |
 | `POST /api/parties` avec `{ "cadence": "3+2" }` | `201` et la partie créée. Sans `cadence`, la partie est en `10+0`. Un id qui n'est pas dans la liste répond `400` « Cadence inconnue. », et rien n'est enregistré. |
-| `GET /api/parties/code/:code` | L'aperçu avant de rejoindre : `{ "createur": "alice", "cadence": { … } }`, rien d'autre. Le code est accepté en minuscules et avec des espaces, comme pour `/rejoindre`. `404` si le code est inconnu, `409` si la partie a déjà commencé. Connexion obligatoire. |
+| `GET /api/parties/code/:code` | L'aperçu avant de rejoindre : `{ "createur": { "nom": "alice", "elo": 1032, "provisoire": false }, "cadence": { … } }`, rien d'autre (l'Elo est celui de la catégorie de la partie). Le code est accepté en minuscules et avec des espaces, comme pour `/rejoindre`. `404` si le code est inconnu, `409` si la partie a déjà commencé. Connexion obligatoire. |
 
 `GET /api/parties/:id`, la diffusion `partie:etat` et l'historique (`GET /api/parties`) contiennent aussi la cadence, toujours sous sa forme complète : `{ "id": "3+2", "categorie": "blitz", "base": 180, "increment": 2 }`.
 
 ### Rejoindre en deux temps
 
-Sur l'accueil, « Rejoindre » ne rejoint plus tout de suite. La page appelle d'abord l'aperçu et affiche « Partie de alice · Blitz 3 min + 2 s », avec un bouton « Rejoindre la partie » qui envoie le vrai `POST /api/parties/rejoindre`. On sait ainsi à quel rythme on va jouer avant de s'engager.
+Sur l'accueil, « Rejoindre » ne rejoint plus tout de suite. La page appelle d'abord l'aperçu et affiche « Partie de alice (Blitz 1032) · Blitz 3 min + 2 s », avec un bouton « Rejoindre la partie » qui envoie le vrai `POST /api/parties/rejoindre`. On sait ainsi à quel rythme on va jouer avant de s'engager.
 
 ### En base
 
-La table `parties` garde seulement l'id, dans la colonne `cadence` (`TEXT NOT NULL DEFAULT '10+0'`). Le serveur retrouve la catégorie et les temps dans la liste à chaque lecture. Une base créée avant les cadences reçoit la colonne au démarrage (`ALTER TABLE` dans `server/repository/db.js`), et ses parties passent en `10+0`.
+La table `parties` garde seulement l'id, dans la colonne `cadence` (`TEXT NOT NULL DEFAULT '10+0'`). Le serveur retrouve la catégorie et les temps dans la liste à chaque lecture. Une base créée avant les cadences reçoit la colonne au démarrage (`ALTER TABLE` dans `server/repository/db.js`), et ses parties passent en `quotidien` : elles n'avaient pas de pendule, donc pas de limite de temps (#71).
 
 ### Les parties quotidiennes
 
 En quotidien (`{ "id": "quotidien", "categorie": "quotidien", "base": 86400, "increment": 0 }`), chaque joueur a **24 heures pour jouer chaque coup** : on joue à son rythme, sans rester devant l'écran. Ici, `base` est le temps par coup, pas le temps de la partie.
 
-- **L'échéance est en base.** La colonne `parties.echeance` (texte ISO, `null` pour les autres cadences) garde la date limite du prochain coup. Elle est posée quand l'adversaire rejoint, puis remise à 24 h à chaque coup, dans la même écriture que le coup (`prochaineEcheance` dans `server/services/cadences.js`). Comme elle est en base, elle survit à un redémarrage.
-- **Le serveur vérifie au démarrage, puis toutes les minutes** (`terminerLesRetards` dans `server/server.js`, qui appelle `verifierEcheances` de `server/services/echeances.js`). Une partie dont l'échéance est passée se termine **au temps** (cause `temps`) : le camp au trait perd, et les Elo changent comme pour une autre fin. Les joueurs connectés reçoivent la fin par `partie:etat`.
+- **L'échéance est en base.** La colonne `parties.echeance` (texte ISO) garde la date limite du prochain coup. Elle est posée quand l'adversaire rejoint, puis remise à 24 h à chaque coup, dans la même écriture que le coup (`server/services/pendule.js`, comme la pendule des parties en direct). Comme elle est en base, elle survit à un redémarrage.
+- **Le serveur vérifie au démarrage, puis chaque seconde** (`terminerLesRetards` dans `server/server.js`, qui appelle `verifierEcheances` de `server/services/echeances.js`). Une partie dont l'échéance est passée se termine **au temps** (cause `temps`) : le camp au trait perd, et les Elo changent comme pour une autre fin. Les joueurs connectés reçoivent la fin par `partie:etat`.
 - **Nulle si l'adversaire ne peut pas mater** : s'il n'a plus que le roi, ou le roi et un seul fou ou cavalier, la partie est nulle (cause `temps` aussi). C'est une **version simplifiée** de la règle de la FIDE (article 6.9) : la FIDE déclare nulle seulement si **aucune suite de coups légaux** ne permet de mater, alors que `peutMater` ne regarde que les pièces de l'adversaire. Par exemple, avec roi et cavalier contre roi et pion, un mat reste possible (le pion peut bloquer la fuite de son propre roi) : la FIDE donne la victoire, ici la partie est nulle.
-- **Un coup en retard est refusé**, même avant la vérification de la minute suivante : `POST /api/parties/:id/coups` répond `409` « Le temps est écoulé. ».
+- **Un coup en retard est refusé**, même avant la vérification suivante : `POST /api/parties/:id/coups` répond `409` « Le temps est écoulé. ».
 - **Pas de délai de retour de 60 secondes** : fermer la page est normal en quotidien. La présence en ligne / hors ligne reste affichée, sans compte à rebours.
 - **Plusieurs parties en même temps** : rien n'empêche un joueur d'avoir plusieurs parties quotidiennes en cours, en plus d'une partie en direct.
 - **Côté client**, `GET /api/parties/:id` et `partie:etat` contiennent `echeance`. La page affiche « 18 h 42 min pour jouer », arrondi à la minute supérieure et mis à jour toutes les 30 secondes. Ce texte est calculé **seulement dans le navigateur** (après le premier rendu) : le serveur et le navigateur n'ont pas la même heure, et React refuserait deux rendus différents à l'hydratation. Une fois l'échéance passée, la page affiche « Temps écoulé » jusqu'à ce que le serveur termine la partie.
+
+### La pendule
+
+En direct (bullet, blitz, rapide), chaque joueur a une pendule. Au départ, chacun a la `base` de la cadence ; seule la pendule du joueur au trait tourne. Après chaque coup, le joueur garde le temps qui lui restait, **plus l'incrément**, et la pendule de l'adversaire démarre. Si la pendule du joueur au trait tombe à 0, il perd **au temps**, avec les mêmes règles qu'en quotidien (nulle si l'adversaire ne peut pas mater).
+
+C'est le **serveur qui fait foi**. Le client ne fait qu'afficher.
+
+- **En base, deux temps et une échéance.** `temps_blanc` et `temps_noir` (en millisecondes) gardent le temps de chaque joueur au début de son tour. `echeance` est l'instant où le joueur au trait tombera à 0 : on n'écrit rien pendant qu'une pendule tourne, et le temps restant se calcule (`echeance − maintenant`). Tout est mis à jour dans la même écriture que le coup, et survit donc à un redémarrage. En quotidien, `temps_blanc` et `temps_noir` valent `null`.
+- **Les calculs** sont dans `server/services/pendule.js` : `penduleAuDepart` (quand l'adversaire rejoint), `penduleApresCoup` (après un coup accepté) et `penduleRestante` (ce qu'on envoie au client). Toutes prennent l'heure en paramètre, pour être testées à heure fixe.
+- **La pendule tombe** : la vérification chaque seconde (`verifierEcheances`) termine la partie, et un coup arrivé après l'échéance est refusé (`409` « Le temps est écoulé. »), même si la vérification n'est pas encore passée. Un coup qui termine la partie (mat, nulle) enregistre aussi la pendule.
+- **Avec le délai de retour de 60 secondes** : les deux s'appliquent. Si la pendule tombe pendant le délai, la partie est perdue au temps, et le délai qui expire ensuite ne change plus rien.
+- **Côté client**, `GET /api/parties/:id` et `partie:etat` contiennent `pendule: { blanc, noir }` : le temps restant de chacun **en millisecondes, mesuré au moment de l'envoi** (`null` en salle d'attente et en quotidien ; figé une fois la partie terminée, à 0 pour celui qui a perdu au temps). On envoie une durée plutôt qu'une heure : le navigateur note quand il l'a reçue et enlève le temps écoulé depuis, avec sa propre horloge. Une horloge en avance ou en retard ne fausse donc rien. Le premier rendu affiche la valeur reçue telle quelle, identique côté serveur et navigateur : pas d'erreur d'hydratation.
+- **L'affichage** : `m:ss`, les dixièmes sous 10 secondes, en rouge sous 20 secondes, mis en évidence pour le joueur au trait. Les joueurs comme les spectateurs la voient.
+
+## Classements Elo par catégorie
+
+Chaque joueur a **quatre classements** : Bullet, Blitz, Rapide et Quotidien. Ils commencent tous à 1000 et restent entre 100 et 3000. Une partie ne change que le classement de **sa** catégorie : gagner en bullet ne fait pas monter l'Elo en quotidien. La formule (`server/services/elo.js`) ne change pas ; seul le classement lu et écrit dépend de la catégorie.
+
+### En base
+
+```sql
+CREATE TABLE classements (
+  joueur          INTEGER NOT NULL REFERENCES joueurs(id),
+  categorie       TEXT NOT NULL CHECK (categorie IN ('bullet', 'blitz', 'rapide', 'quotidien')),
+  elo             INTEGER NOT NULL DEFAULT 1000 CHECK (elo BETWEEN 100 AND 3000),
+  parties_jouees  INTEGER NOT NULL DEFAULT 0 CHECK (parties_jouees >= 0),
+  PRIMARY KEY (joueur, categorie)
+);
+```
+
+Une ligne par joueur et par catégorie, plutôt qu'une colonne par catégorie : ajouter une catégorie ne demande pas de modifier la table.
+
+- **Création** : les quatre lignes sont créées avec le joueur, à sa première connexion, dans la même transaction (`trouverOuCreerJoueur` dans `server/repository/joueurs.js`).
+- **Fin de partie** (mat, pat, nulle, abandon, temps, délai de retour dépassé) : `terminerPartie` (`server/services/fin-partie.js`) lit l'Elo des deux joueurs **dans la catégorie de la partie**, et `enregistrerFinDePartie` écrit les nouveaux Elo et ajoute 1 à `parties_jouees` **dans la même transaction** que le résultat. Les colonnes `elo_blanc_avant`, `elo_blanc_apres`, etc. de `parties` gardent donc des Elo de cette catégorie.
+- **Migration** au démarrage (`server/repository/db.js`) : les joueurs inscrits avant les classements reçoivent leurs quatre lignes. Leur ancien Elo (`joueurs.elo`) devient leur Elo **Quotidien**, car leurs anciennes parties, sans pendule, sont classées Quotidien ; les autres catégories partent de 1000. `parties_jouees` compte les parties déjà terminées de chaque catégorie. Seules les lignes absentes sont créées : un redémarrage ne touche pas un classement existant. La colonne `joueurs.elo` reste dans la table mais n'est plus mise à jour.
+
+### Classement provisoire
+
+Tant qu'un joueur a joué **moins de 10 parties** dans une catégorie, son classement est provisoire : il s'affiche avec un point d'interrogation (« 1000? »). Le seuil est dans `server/services/classements.js` (`PARTIES_AVANT_STABLE`).
+
+### L'API
+
+| Requête | Ce qui change |
+| --- | --- |
+| `GET /api/moi` | `{ "nom": "alice", "classements": { "bullet": { "elo": 1000, "partiesJouees": 0, "provisoire": true }, "blitz": { … }, "rapide": { … }, "quotidien": { … } } }`, dans cet ordre. |
+| `GET /api/parties/:id` et `partie:etat` | `blanc`, `noir` et `createur` (connu dès la salle d'attente) valent `{ "nom", "elo", "provisoire" }`, avec l'Elo **de la catégorie de la partie**. |
+| `GET /api/parties/code/:code` | L'aperçu donne l'Elo du créateur dans la catégorie de la partie. |
+| `GET /api/parties?categorie=blitz` | L'historique, seulement pour cette catégorie. Sans paramètre, toutes les parties. Une autre valeur répond `400`. |
+
+### Côté client
+
+- **L'en-tête** affiche les quatre classements sous le nom du joueur.
+- **La page Historique** sert de profil : une carte par catégorie (Elo, nombre de parties, provisoire ou non), des boutons pour filtrer par catégorie (`?categorie=blitz`, `aria-current` sur le filtre actif), et pour chaque partie la catégorie et le changement d'Elo (« Blitz 1000 → 1010 (+10) »).
+- **La salle d'attente** affiche l'Elo du créateur dans la catégorie de la partie (« Votre Elo Blitz : 1032 », ou « Partie de alice (Blitz 1032) » pour un spectateur), comme l'aperçu avant de rejoindre.
+- **La page de partie** affiche l'Elo de chaque joueur dans la catégorie de la partie, et l'écran de fin le changement dans cette catégorie (« Blitz 1032 → 1047 (+15) »).
+
+---
+
+## Les sons
+
+La page de partie joue un son pour chaque nouvel événement, chez les joueurs comme chez les spectateurs. Le bouton « Couper le son » (salle d'attente et partie) coupe ou remet le son ; le choix est gardé dans le navigateur (`localStorage`, clé `sons-actifs`).
+
+| Événement | Son | Qui l'entend |
+| --- | --- | --- |
+| Un coup | `deplacement`, `capture`, `roque`, `promotion`, `echec`, `mat` ou `pat` | tout le monde |
+| L'adversaire rejoint | `debut` | le créateur, en salle d'attente |
+| Fin sans mat ni pat (abandon, temps écoulé, délai de retour, répétition, matériel insuffisant, 50 coups) | `fin` | tout le monde |
+| Coup refusé (glissé sur une case interdite, ou refusé par le serveur) | `illegal` | le joueur qui l'a tenté |
+| Ma pendule passe sous une minute | `temps-faible` | moi seulement, une fois par partie |
+
+**Un seul son par coup**, le plus important l'emporte : mat ou pat, puis toute autre fin de partie, puis échec, promotion, roque, prise, et enfin le simple déplacement. Une prise qui donne échec joue donc le son d'échec. Le choix est fait par deux fonctions pures de `client/app/sons/choisir-son.ts`, testées sans navigateur : `sonDuCoup` (le coup en notation SAN, comme l'API l'envoie : `Bxf7+`, `O-O`, `e8=Q`…) et `sonDuChangement` (l'état d'avant, l'état d'après → le son, ou rien).
+
+**Jamais au chargement.** Le hook `useSonsPartie` compare chaque nouvel état de la partie au précédent. Au premier rendu, les deux sont identiques : rien ne joue, ni au chargement ni au rechargement. Après une reconnexion qui rattrape plusieurs coups, seul le dernier est joué. L'alerte de temps faible ne sonne pas non plus si la pendule est déjà sous la minute à l'arrivée sur la page, ni en 1+0, qui commence à une minute pile.
+
+**Si le navigateur bloque la lecture** (aucune interaction avec la page encore), `play()` rejette sa promesse : `jouerSon` (`client/app/sons/jouer-son.ts`) l'attrape et la partie continue sans son.
+
+**Les fichiers** (`client/public/sons/`) sont tous sous licence [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.fr) (domaine public : utilisation libre, mention facultative), et viennent de deux sources :
+
+- **huit enregistrements** (`.ogg`) tirés de deux packs de [Kenney](https://www.kenney.nl), seulement renommés. Les licences d'origine sont copiées à côté des fichiers (`LICENCE-kenney-*.txt`) ;
+- **trois sons de synthèse** (`.wav`), créés pour ce projet par `client/scripts/generer-sons.mjs` (notes et bruit filtré, générateur à graine fixe : le script redonne toujours les mêmes fichiers). Pour les modifier : changer le script, puis `node scripts/generer-sons.mjs` depuis `client/`.
+
+| Son | Fichier d'origine | Source |
+| --- | --- | --- |
+| `deplacement` | `chip-lay-1.ogg` | [Casino Audio](https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips) |
+| `capture` | `chips-collide-1.ogg` | Casino Audio |
+| `roque` | `dice-throw-3.ogg` | Casino Audio |
+| `promotion` | `confirmation_001.ogg` | [Interface Sounds](https://opengameart.org/content/interface-sounds) |
+| `echec` | `glass_001.ogg` | Interface Sounds |
+| `mat` | `confirmation_003.ogg` | Interface Sounds |
+| `pat` | `pat.wav` | synthèse |
+| `debut` | `confirmation_002.ogg` | Interface Sounds |
+| `fin` | `fin.wav` | synthèse |
+| `illegal` | `error_003.ogg` | Interface Sounds |
+| `temps-faible` | `temps-faible.wav` | synthèse |
+
+`jouerSon` choisit l'extension selon le son. Le format Ogg Vorbis est lu par Chrome, Edge, Firefox et Safari (depuis Safari 17, macOS 14 et iOS 17).
 
 ---
 
@@ -394,6 +497,7 @@ Un socket perd ses salons à chaque déconnexion. Le client redemande donc `part
 - **Deuxième onglet : permis.** Un joueur peut ouvrir la même partie dans plusieurs onglets ou appareils. Fermer un onglet ne le met pas hors ligne tant qu'un autre reste ouvert, puisqu'on compte les joueurs et non les sockets. Les actions passent par HTTP et le serveur refuse un coup hors tour : deux onglets ne peuvent pas jouer deux fois.
 - **Nombre de spectateurs.** Il arrive avec la présence, donc se met à jour à chaque arrivée ou départ, et s'affiche à tous (joueurs et spectateurs). Le créateur et les deux joueurs ne comptent pas. **Deux onglets :** un spectateur connecté compte **une seule fois**, quel que soit son nombre d'onglets (on le reconnaît à son compte). Un anonyme compte **une fois par onglet** : rien ne permet de savoir que deux connexions anonymes viennent de la même personne.
 - Côté client, l'indicateur s'affiche à côté de l'adversaire ; un spectateur le voit à côté des deux joueurs. Si notre propre connexion tombe, l'indicateur disparaît jusqu'à la reconnexion, plutôt que d'afficher une information périmée.
+- **Connexion perdue et retour.** Quand notre propre connexion tombe, la page affiche en haut « Connexion perdue, reconnexion… » (seulement après une première connexion réussie, donc pas pendant le chargement). Quand un joueur revient après plus d'une seconde hors ligne, son indicateur affiche « reconnecté » pendant 4 secondes, puis repasse à « en ligne » ; sous une seconde, on ne dit rien de spécial, parce qu'à son arrivée un adversaire est « hors ligne » pendant 100 à 200 ms avant d'ouvrir sa connexion. Le bandeau et l'indicateur sont des zones `role="status"` : un lecteur d'écran annonce leurs changements.
 
 ### Le délai de retour (60 secondes)
 
@@ -476,7 +580,7 @@ Joueurs et spectateurs discutent sous l'échiquier, en salle d'attente, pendant 
 
 ### Rechercher un joueur
 
-L'accueil propose « Rechercher un joueur » à côté de la partie privée (connexion obligatoire). Le serveur associe deux joueurs qui cherchent **la même cadence** et dont l'écart d'Elo tient dans la fenêtre des deux : ±100 au départ, +50 toutes les 10 s d'attente, ±400 au maximum. Le plus ancien dans la file choisit en premier, et prend le plus proche en Elo. La partie est créée comme une partie privée, avec les couleurs tirées au hasard.
+L'accueil propose « Rechercher un joueur » à côté de la partie privée (connexion obligatoire). Le serveur associe deux joueurs qui cherchent **la même cadence** et dont l'écart d'Elo (celui de la catégorie de la cadence) tient dans la plus petite des deux fenêtres : ±100 au départ, +50 toutes les 10 s d'attente, ±400 au maximum. Le plus ancien dans la file choisit en premier, et prend le plus proche en Elo. La partie est créée comme une partie privée, avec les couleurs tirées au hasard.
 
 | Événement | Sens | Contenu | Rôle |
 | --- | --- | --- | --- |
@@ -484,16 +588,18 @@ L'accueil propose « Rechercher un joueur » à côté de la partie privée (con
 | `recherche:annuler` | client → serveur | un accusé de réception (facultatif) | Sortir de la file |
 | `recherche:etat` | serveur → `joueur:<id>` | `{ attenteMs, fenetre }` | Chaque seconde pendant la recherche : temps écoulé et fenêtre d'Elo actuelle |
 | `recherche:trouvee` | serveur → `joueur:<id>` | `{ partieId }` | Adversaire trouvé : le client va sur `/parties/:id` |
-| `recherche:annulee` | serveur → `joueur:<id>` | — | La recherche a été annulée depuis un autre onglet |
+| `recherche:annulee` | serveur → `joueur:<id>` | rien, ou `{ erreur }` | La recherche a été annulée depuis un autre onglet, ou la partie n'a pas pu être créée (le message est affiché) |
 
 - **Une entrée par joueur** (`server/services/recherche.js`) : la file est une `Map` indexée par l'id du joueur. Deux onglets = une seule recherche, et un joueur n'est jamais associé à lui-même.
 - **Jamais deux parties pour un joueur** : `associer` choisit et retire de la file sans aucun `await`, donc rien ne peut se glisser entre les deux.
 - **Une minuterie d'une seconde** (`server/temps-reel/recherche.js`) relance l'association (la fenêtre s'élargit avec l'attente) et envoie `recherche:etat`.
-- **Fermer l'onglet** retire le joueur de la file s'il ne lui reste aucune connexion ouverte.
+- **Quitter la recherche** (fermer l'onglet, aller sur une autre page) retire le joueur de la file s'il ne lui reste aucune page de recherche ouverte. Seuls comptent les sockets qui ont lancé une recherche (`socket.data.recherche`) : une page de partie ouverte dans un autre onglet est aussi dans `joueur:<id>`, mais ne le garde pas dans la file.
 
 ### Limites connues
 
 - **Délai après un redémarrage.** Seuls les délais déjà commencés sont repris. Les joueurs encore en ligne au moment de l'arrêt n'ont pas de délai : il commence quand quelqu'un revient dans la partie et que la présence est recalculée.
+- **La pendule tourne pendant un arrêt du serveur.** L'échéance en base est un instant fixe : si le serveur est arrêté, le temps du joueur au trait continue de s'écouler, et il peut avoir perdu au temps au redémarrage (la vérification du démarrage termine alors la partie). C'est cohérent avec une partie en direct, mais une panne du serveur coûte du temps au joueur au trait.
+- **Abandon pendant son tour.** Une partie abandonnée garde la pendule du dernier coup : le temps de réflexion du joueur qui abandonne pendant son tour n'est pas décompté dans l'affichage final.
 - **La file de recherche vit en mémoire.** Après un redémarrage du serveur, les recherches en cours sont perdues. À la reconnexion, le client arrête la recherche et affiche « La connexion a été coupée : la recherche est interrompue, relancez-la. »
 - **Une seule instance du serveur.** Les salons vivent en mémoire, dans le processus Node. Avec deux instances derrière un répartiteur de charge, une diffusion n'atteindrait que les clients de la même instance. Il faudrait l'adaptateur Redis de Socket.IO (`@socket.io/redis-adapter`) et des sessions persistantes (*sticky sessions*).
 - **Déconnexion dans un autre onglet.** `/logout` efface le cookie, mais un socket déjà ouvert dans un autre onglet garde son identité jusqu'à sa fermeture. Il ne peut plus jouer (les actions passent par HTTP), mais il reçoit encore les diffusions et peut encore écrire dans le clavardage. Correction possible : fermer les sockets du salon `joueur:<id>` au `/logout`.
@@ -501,3 +607,4 @@ L'accueil propose « Rechercher un joueur » à côté de la partie privée (con
 - **Historique limité.** Seuls les 50 derniers messages sont envoyés en arrivant ; les plus anciens restent en base mais ne sont pas affichés.
 - **Deux sources pour l'affichage.** La réponse HTTP et la diffusion mettent toutes deux la page à jour ; si elles arrivaient dans le désordre, un état plus ancien pourrait s'afficher brièvement.
 - **Cookie de session `Secure` non testé.** En production, le cookie `oauth_state` est couvert par un test (`server/tests/auth.test.js`), mais pas le cookie de session posé par `writeSession` dans `server/session.js` : le retirer ne ferait échouer aucun test. Il faudrait un test de `/api/auth/callback` qui simule la réponse de GitHub.
+- **Annonces de présence : ce qui reste de #64.** Le serveur ne connaît que deux états, `en_ligne` et `hors_ligne`. Quatre choses ne sont pas faites et sont suivies dans l'issue #100, hors de la v2 : l'état « Absent » (un joueur qui a quitté l'onglet, avec `visibilitychange`), l'état « Connexion instable » (la latence), la cause de la déconnexion et un anti-rebond d'environ une seconde côté serveur. Sans cet anti-rebond, la présence est recalculée et envoyée à chaque déconnexion, même très courte : l'adversaire peut voir « hors ligne » pendant un instant.

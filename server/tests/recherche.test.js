@@ -8,7 +8,9 @@ process.env.SESSION_SECRET = 'cle-de-session-de-test';
 process.env.URL_CLIENT = 'http://client.test';
 
 const app = require('../app.js');
-const { trouverOuCreerJoueur, mettreAJourElo } = require('../repository/joueurs.js');
+const { trouverOuCreerJoueur } = require('../repository/joueurs.js');
+const { CATEGORIES } = require('../services/cadences.js');
+const { fixerElo } = require('./helpers/classements.js');
 const { trouverPartieParId } = require('../repository/parties.js');
 const { fenetre, chercher, annuler, etats, associer } = require('../services/recherche.js');
 const { demarrerServeur, cookiePour, connecterSocket, attendre, attendreQue } = require('./helpers/temps-reel.js');
@@ -21,7 +23,7 @@ let compteur = 900;
 function nouveauJoueur(elo = 1000) {
   compteur += 1;
   const joueur = trouverOuCreerJoueur({ githubId: compteur, nom: `joueur${compteur}` });
-  mettreAJourElo(joueur.id, elo);
+  for (const categorie of CATEGORIES) fixerElo(joueur.id, categorie, elo);
   return joueur;
 }
 
@@ -45,6 +47,33 @@ test('deux joueurs trop éloignés ne sont associés qu\'après l\'élargissemen
   assert.deepEqual(associer(t0 + 9_000), []); // écart 180 > ±100
   assert.deepEqual(associer(t0 + 15_000), []); // 180 > ±150
   assert.equal(associer(t0 + 20_000).length, 1); // 180 ≤ ±200
+});
+
+test('la fenêtre retenue est la plus petite des deux (le dernier arrivé)', () => {
+  vider();
+  const t0 = Date.now();
+  const ancien = nouveauJoueur(1000);
+  const nouveau = nouveauJoueur(1180);
+  chercher(ancien.id, '5+0', t0);
+  chercher(nouveau.id, '5+0', t0 + 20_000);
+
+  assert.deepEqual(associer(t0 + 20_000), []); // ±200 pour l'ancien, mais ±100 pour le nouveau
+  assert.equal(associer(t0 + 40_000).length, 1); // ±200 pour les deux
+});
+
+test('l\'Elo utilisé est celui de la catégorie de la cadence', () => {
+  vider();
+  const t0 = Date.now();
+  const a = nouveauJoueur(1000);
+  const b = nouveauJoueur(1000);
+  fixerElo(b.id, 'blitz', 1500); // proches en rapide, loin en blitz
+  chercher(a.id, '5+0', t0);
+  chercher(b.id, '5+0', t0);
+  assert.deepEqual(associer(t0), []);
+
+  chercher(a.id, '10+0', t0);
+  chercher(b.id, '10+0', t0);
+  assert.equal(associer(t0).length, 1);
 });
 
 test('le plus proche en Elo est choisi, et seulement à la même cadence', () => {
@@ -138,19 +167,34 @@ test('annuler retire de la file et prévient mes autres onglets', { timeout: 500
   assert.equal(etats().length, 0);
 });
 
-test('fermer mon dernier onglet me retire de la file, pas avant', { timeout: 5000 }, async (t) => {
+test('fermer mon dernier onglet de recherche me retire de la file, pas avant', { timeout: 5000 }, async (t) => {
   vider();
   const joueur = nouveauJoueur();
   const onglet1 = connecter(t, joueur);
   const onglet2 = connecter(t, joueur);
   await Promise.all([attendre(onglet1, 'connect'), attendre(onglet2, 'connect')]);
   await onglet1.emitWithAck('recherche:lancer', '1+0');
+  await onglet2.emitWithAck('recherche:lancer', '1+0');
 
   onglet1.close();
   await new Promise((ok) => setTimeout(ok, 300)); // le temps que le serveur traite la déconnexion
   assert.equal(etats().length, 1);
 
   onglet2.close();
+  const limite = Date.now() + 2000;
+  while (etats().length > 0 && Date.now() < limite) await new Promise((ok) => setImmediate(ok));
+  assert.equal(etats().length, 0);
+});
+
+test('quitter la recherche me retire de la file même si une page de partie reste ouverte', { timeout: 5000 }, async (t) => {
+  vider();
+  const joueur = nouveauJoueur();
+  const recherche = connecter(t, joueur);
+  const pagePartie = connecter(t, joueur); // dans joueur:<id> aussi, mais sans recherche
+  await Promise.all([attendre(recherche, 'connect'), attendre(pagePartie, 'connect')]);
+  await recherche.emitWithAck('recherche:lancer', '1+0');
+
+  recherche.close();
   const limite = Date.now() + 2000;
   while (etats().length > 0 && Date.now() < limite) await new Promise((ok) => setImmediate(ok));
   assert.equal(etats().length, 0);

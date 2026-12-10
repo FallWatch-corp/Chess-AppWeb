@@ -71,11 +71,13 @@ test('GET /api/parties/:id renvoie la partie à son créateur', async () => {
     couleur: null,
     fen: DEFAULT_POSITION,
     trait: 'blanc',
+    createur: { nom: 'alice', elo: 1000, provisoire: true },
     blanc: null,
     noir: null,
     coups: [],
     fin: null,
     echeance: null,
+    pendule: null, // pas de pendule en salle d'attente
   });
 });
 

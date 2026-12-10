@@ -121,8 +121,9 @@ test('GET /api/parties/:id donne le nom et l\'Elo des deux joueurs', async () =>
 
   const { body } = await request(appConnectee(app, bob.id)).get(`/api/parties/${partie.id}`);
 
-  assert.deepEqual(body.blanc, { nom: 'alice', elo: 1000 });
-  assert.deepEqual(body.noir, { nom: 'bob', elo: 1000 });
+  // Elo de la catégorie de la partie (rapide pour 10+0), provisoire avant 10 parties
+  assert.deepEqual(body.blanc, { nom: 'alice', elo: 1000, provisoire: true });
+  assert.deepEqual(body.noir, { nom: 'bob', elo: 1000, provisoire: true });
 });
 
 test('GET /api/parties/:id indique qui a le trait d\'après la FEN', async () => {
