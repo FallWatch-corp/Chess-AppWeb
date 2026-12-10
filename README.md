@@ -578,11 +578,29 @@ Joueurs et spectateurs discutent sous l'échiquier, en salle d'attente, pendant 
 
 **L'historique** est relu en base à chaque `partie:rejoindre` : il est reçu en arrivant, après une coupure et après un redémarrage du serveur. Le client *remplace* sa liste par l'historique (pas de doublons à la reconnexion) et *ajoute* chaque `clavardage:message`.
 
+### Rechercher un joueur
+
+L'accueil propose « Rechercher un joueur » à côté de la partie privée (connexion obligatoire). Le serveur associe deux joueurs qui cherchent **la même cadence** et dont l'écart d'Elo (celui de la catégorie de la cadence) tient dans la plus petite des deux fenêtres : ±100 au départ, +50 toutes les 10 s d'attente, ±400 au maximum. Le plus ancien dans la file choisit en premier, et prend le plus proche en Elo. La partie est créée comme une partie privée, avec les couleurs tirées au hasard.
+
+| Événement | Sens | Contenu | Rôle |
+| --- | --- | --- | --- |
+| `recherche:lancer` | client → serveur | l'id de la cadence, et un accusé de réception | Entrer dans la file. Réponse `{ ok: true }` ou `{ erreur }` (anonyme, cadence inconnue). L'Elo est relu en base, jamais envoyé par le client |
+| `recherche:annuler` | client → serveur | un accusé de réception (facultatif) | Sortir de la file |
+| `recherche:etat` | serveur → `joueur:<id>` | `{ attenteMs, fenetre }` | Chaque seconde pendant la recherche : temps écoulé et fenêtre d'Elo actuelle |
+| `recherche:trouvee` | serveur → `joueur:<id>` | `{ partieId }` | Adversaire trouvé : le client va sur `/parties/:id` |
+| `recherche:annulee` | serveur → `joueur:<id>` | rien, ou `{ erreur }` | La recherche a été annulée depuis un autre onglet, ou la partie n'a pas pu être créée (le message est affiché) |
+
+- **Une entrée par joueur** (`server/services/recherche.js`) : la file est une `Map` indexée par l'id du joueur. Deux onglets = une seule recherche, et un joueur n'est jamais associé à lui-même.
+- **Jamais deux parties pour un joueur** : `associer` choisit et retire de la file sans aucun `await`, donc rien ne peut se glisser entre les deux.
+- **Une minuterie d'une seconde** (`server/temps-reel/recherche.js`) relance l'association (la fenêtre s'élargit avec l'attente) et envoie `recherche:etat`.
+- **Quitter la recherche** (fermer l'onglet, aller sur une autre page) retire le joueur de la file s'il ne lui reste aucune page de recherche ouverte. Seuls comptent les sockets qui ont lancé une recherche (`socket.data.recherche`) : une page de partie ouverte dans un autre onglet est aussi dans `joueur:<id>`, mais ne le garde pas dans la file.
+
 ### Limites connues
 
 - **Délai après un redémarrage.** Seuls les délais déjà commencés sont repris. Les joueurs encore en ligne au moment de l'arrêt n'ont pas de délai : il commence quand quelqu'un revient dans la partie et que la présence est recalculée.
 - **La pendule tourne pendant un arrêt du serveur.** L'échéance en base est un instant fixe : si le serveur est arrêté, le temps du joueur au trait continue de s'écouler, et il peut avoir perdu au temps au redémarrage (la vérification du démarrage termine alors la partie). C'est cohérent avec une partie en direct, mais une panne du serveur coûte du temps au joueur au trait.
 - **Abandon pendant son tour.** Une partie abandonnée garde la pendule du dernier coup : le temps de réflexion du joueur qui abandonne pendant son tour n'est pas décompté dans l'affichage final.
+- **La file de recherche vit en mémoire.** Après un redémarrage du serveur, les recherches en cours sont perdues. À la reconnexion, le client arrête la recherche et affiche « La connexion a été coupée : la recherche est interrompue, relancez-la. »
 - **Une seule instance du serveur.** Les salons vivent en mémoire, dans le processus Node. Avec deux instances derrière un répartiteur de charge, une diffusion n'atteindrait que les clients de la même instance. Il faudrait l'adaptateur Redis de Socket.IO (`@socket.io/redis-adapter`) et des sessions persistantes (*sticky sessions*).
 - **Déconnexion dans un autre onglet.** `/logout` efface le cookie, mais un socket déjà ouvert dans un autre onglet garde son identité jusqu'à sa fermeture. Il ne peut plus jouer (les actions passent par HTTP), mais il reçoit encore les diffusions et peut encore écrire dans le clavardage. Correction possible : fermer les sockets du salon `joueur:<id>` au `/logout`.
 - **Limite de débit du clavardage en mémoire.** Elle est perdue au redémarrage (sans gravité) et ne serait pas partagée entre plusieurs instances du serveur. La `Map` qui la garde (`derniersMessages`) n'est jamais vidée : une entrée par joueur ayant écrit depuis le démarrage, ce qui reste négligeable à notre échelle.
