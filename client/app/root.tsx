@@ -6,21 +6,40 @@ import {
   Outlet,
   Scripts,
   ScrollRestoration,
+  useRevalidator,
   useSearchParams,
 } from "react-router";
+import { useEffect } from "react";
+import { io } from "socket.io-client";
 
 import type { Route } from "./+types/root";
-import { obtenirJoueurConnecte } from "./api.server";
+import { appelerApi, obtenirJoueurConnecte } from "./api.server";
 import { CATEGORIES, formaterElo } from "./classements";
-import { categoriesCadences } from "./cadence";
+import { categoriesCadences, type Cadence } from "./cadence";
 import "./app.css";
 
+// Une de mes parties pas terminées, telle que l'API l'envoie (GET /api/parties/en-cours), déjà triée.
+export type PartieEnCours = {
+  id: number;
+  statut: "en_attente" | "en_cours";
+  adversaire: string | null;
+  cadence: Cadence;
+  dernierCoup: string | null;
+  echeance: string | null;
+  aMoiDeJouer: boolean;
+};
+
 export async function loader({ request }: Route.LoaderArgs) {
+  const joueur = await obtenirJoueurConnecte(request);
+  // Ici et pas dans l'accueil : le compteur de l'en-tête en a besoin sur toutes les pages.
+  const reponseParties = joueur ? await appelerApi(request, "/api/parties/en-cours") : null;
+  const parties: PartieEnCours[] = reponseParties?.ok ? await reponseParties.json() : [];
   // le bouton de connexion envoie le navigateur directement sur l'API,
   // donc il faut l'adresse publique de l'API (pas celle dans Docker)
   const urlApi = process.env.URL_API ?? "http://localhost:3000";
   return {
-    joueur: await obtenirJoueurConnecte(request),
+    joueur,
+    parties,
     // utilisée aussi par le navigateur pour ouvrir la connexion Socket.IO
     urlApi,
     urlConnexion: `${urlApi}/api/auth/login`,
@@ -60,7 +79,24 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App({ loaderData }: Route.ComponentProps) {
-  const { joueur, urlConnexion, urlDeconnexion } = loaderData;
+  const { joueur, parties, urlApi, urlConnexion, urlDeconnexion } = loaderData;
+  const aJouer = parties.filter((partie) => partie.aMoiDeJouer).length;
+  const { revalidate } = useRevalidator();
+
+  // Le serveur prévient mon salon personnel (joueur:<id>) quand une de mes parties change :
+  // on recharge alors les loaders, donc la liste de l'accueil et le compteur de l'en-tête.
+  const connecte = Boolean(joueur);
+  useEffect(() => {
+    if (!connecte) return;
+    const socket = io(urlApi, { withCredentials: true });
+    socket.on("parties:maj", () => {
+      // Sur une page de partie, partie:etat la met déjà à jour : pas de rechargement à chaque coup.
+      if (!window.location.pathname.startsWith("/parties/")) void revalidate();
+    });
+    return () => {
+      socket.disconnect();
+    };
+  }, [connecte, urlApi, revalidate]);
   // l'API nous renvoie ici avec ?erreur=connexion si la connexion GitHub a raté
   const [parametres] = useSearchParams();
   const connexionRatee = parametres.get("erreur") === "connexion" && !joueur;
@@ -73,6 +109,11 @@ export default function App({ loaderData }: Route.ComponentProps) {
         </Link>
         {joueur ? (
           <div className="flex flex-wrap items-center justify-end gap-3">
+            {aJouer > 0 && (
+              <Link to="/" className="rounded bg-amber-100 px-2 py-1 text-sm text-amber-900">
+                {aJouer} {aJouer > 1 ? "parties" : "partie"} en attente de votre coup
+              </Link>
+            )}
             <Link to="/historique" className="underline hover:no-underline">
               Historique
             </Link>

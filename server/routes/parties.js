@@ -11,9 +11,28 @@ const { ErreurApi } = require('../services/erreur-api.js');
 
 const router = express.Router();
 
-// Mes parties pas encore terminées (en attente ou en cours), pour le lien « Reprendre ma partie ».
+// Mes parties pas encore terminées (en attente ou en cours), vues de mon côté, pour l'accueil.
+// D'abord celles où c'est à moi de jouer, puis les autres par échéance (la plus proche d'abord,
+// sans échéance à la fin) ; à égalité, la plus récente d'abord (ordre de la requête).
 router.get('/en-cours', exigerConnexion, (req, res) => {
-  res.json(listerPartiesEnCours(req.joueur.id));
+  const parties = listerPartiesEnCours(req.joueur.id).map((partie) => {
+    const jeSuisBlanc = partie.blanc === req.joueur.id;
+    const trait = partie.fen.split(' ')[1] === 'b' ? 'noir' : 'blanc';
+    return {
+      id: partie.id,
+      statut: partie.statut,
+      adversaire: (jeSuisBlanc ? partie.nom_noir : partie.nom_blanc) ?? null,
+      cadence: trouverCadence(partie.cadence),
+      dernierCoup: partie.dernier_coup,
+      echeance: partie.echeance,
+      aMoiDeJouer: partie.statut === 'en_cours' && trait === (jeSuisBlanc ? 'blanc' : 'noir'),
+    };
+  });
+  // Sans échéance = Infinity, en fin de liste. Infinity - Infinity donne NaN, que sort compte comme une égalité.
+  // sort est stable : à égalité, l'ordre de la requête (id DESC) est gardé.
+  const echeance = (partie) => (partie.echeance ? Date.parse(partie.echeance) : Infinity);
+  parties.sort((a, b) => (b.aMoiDeJouer - a.aMoiDeJouer) || (echeance(a) - echeance(b)));
+  res.json(parties);
 });
 
 // Public : n'importe qui (même sans compte) peut suivre une partie avec son lien.

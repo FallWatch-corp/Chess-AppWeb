@@ -476,6 +476,7 @@ Le même parcours vaut pour l'abandon et pour l'arrivée de l'adversaire dans la
 | --- | --- | --- | --- |
 | `partie:rejoindre` | client → serveur | l'id de la partie, et un accusé de réception | Entrer dans le salon `partie:<id>`. Réponse `{ ok: true }` ou `{ erreur }` |
 | `partie:etat` | serveur → client | l'état complet de la partie (le même objet que `GET /api/parties/:id`) | Envoyé à l'arrivée dans le salon, puis à chaque changement |
+| `parties:maj` | serveur → client | rien | Envoyé au salon `joueur:<id>` des deux joueurs quand une de leurs parties change (coup, abandon, adversaire qui arrive, fin au temps). L'en-tête recharge alors la liste de l'accueil et le compteur, sauf sur une page de partie, déjà à jour par `partie:etat` |
 | `partie:presence` | serveur → client | `{ blanc, noir, retour, spectateurs }` : chaque couleur `en_ligne` ou `hors_ligne`, dans `retour` les millisecondes qu'il reste à un joueur déconnecté pour revenir (`null` sans délai), et `spectateurs` le nombre de spectateurs | Envoyé à tout le salon quand quelqu'un y entre ou se déconnecte |
 | `partie:coup`, `partie:abandon` | client → serveur | `{ partieId }`, et un accusé de réception | Toujours refusés, la partie n'est jamais modifiée. Réponse selon `socket.data` : « Vous devez être connecté. », « Vous ne participez pas à cette partie. » ou, pour un joueur, « Les coups et l'abandon se font par HTTP. » |
 
@@ -486,7 +487,7 @@ Les événements du clavardage sont décrits plus bas, dans [Le clavardage](#le-
 ### Les salons
 
 - `partie:<id>` : tous ceux qui regardent une partie (les deux joueurs et les spectateurs).
-- `joueur:<id>` : toutes les connexions d'un joueur connecté (plusieurs onglets ou appareils). Prévu pour la présence et les notifications.
+- `joueur:<id>` : toutes les connexions d'un joueur connecté (plusieurs onglets ou appareils). Il reçoit `parties:maj`.
 
 Un socket perd ses salons à chaque déconnexion. Le client redemande donc `partie:rejoindre` à **chaque** événement `connect`, première connexion comme reconnexion, et le serveur lui renvoie l'état complet, coups manqués compris.
 
@@ -519,7 +520,7 @@ Un joueur qui se déconnecte en pleine partie a 60 secondes pour revenir. Sinon,
 
 La partie est liée au **compte** du joueur, pas au navigateur : en se connectant avec le même compte GitHub sur son téléphone, il retrouve sa couleur et peut jouer. Le serveur reconnaît le joueur grâce au cookie de session. La présence se calcule **par joueur** (toutes ses connexions), donc passer de l'ordinateur au téléphone dans les 60 secondes annule le délai de retour.
 
-`GET /api/parties/en-cours` (connexion obligatoire) renvoie les parties du joueur qui ne sont pas terminées, la plus récente d'abord : `[{ "id": 12, "statut": "en_cours" }]`. Le statut vaut `en_attente` (l'adversaire n'est pas encore arrivé) ou `en_cours`. L'accueil s'en sert pour afficher « Reprendre ma partie en cours », un lien direct vers `/parties/:id`. La route est déclarée **avant** `/:id` dans `server/routes/parties.js` : sinon `/:id` la prendrait pour un numéro de partie.
+`GET /api/parties/en-cours` (connexion obligatoire) renvoie les parties du joueur qui ne sont pas terminées, vues de son côté : `[{ "id", "statut", "adversaire", "cadence", "dernierCoup", "echeance", "aMoiDeJouer" }]`. Le statut vaut `en_attente` (l'adversaire n'est pas encore arrivé, `adversaire` vaut alors `null`) ou `en_cours`. La liste arrive triée : d'abord les parties où c'est à lui de jouer, puis les autres, chacune par échéance (sans échéance à la fin). Le loader racine (`client/app/root.tsx`) la charge sur toutes les pages : l'accueil l'affiche (« Mes parties en cours », avec le temps pour jouer en quotidien) et l'en-tête compte les parties « en attente de votre coup ». La route est déclarée **avant** `/:id` dans `server/routes/parties.js` : sinon `/:id` la prendrait pour un numéro de partie.
 
 ### L'identité d'une connexion
 

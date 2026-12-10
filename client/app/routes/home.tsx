@@ -3,9 +3,8 @@ import type { Route } from "./+types/home";
 import type { loader as rootLoader } from "../root";
 import { appelerApi } from "../api.server";
 import { categoriesCadences, formaterCadence, libelleCadence, type Cadence } from "../cadence";
+import { TempsPourJouer } from "../temps-pour-jouer";
 import { formaterElo } from "../classements";
-
-type PartieEnCours = { id: number; statut: "en_attente" | "en_cours" };
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "Chess-AppWeb" }];
@@ -70,18 +69,15 @@ export async function loader({ request }: Route.LoaderArgs) {
     throw new Response("Le serveur ne répond pas correctement.", { status: 502 });
   }
   const cadences: Cadence[] = await reponse.json();
-
-  // Mes parties à reprendre. Sans session, l'API répond 401 : on n'affiche alors rien.
-  const reponseParties = await appelerApi(request, "/api/parties/en-cours");
-  const parties: PartieEnCours[] = reponseParties.ok ? await reponseParties.json() : [];
-
-  return { cadences, parties };
+  return { cadences };
 }
 
 export default function Home({ loaderData, actionData }: Route.ComponentProps) {
   const racine = useRouteLoaderData<typeof rootLoader>("root");
   const enCours = useNavigation().state !== "idle";
-  const { cadences, parties } = loaderData;
+  const { cadences } = loaderData;
+  // Mes parties en cours viennent du loader racine (déjà triées par le serveur).
+  const parties = racine?.parties ?? [];
 
   if (!racine?.joueur) {
     return (
@@ -97,16 +93,26 @@ export default function Home({ loaderData, actionData }: Route.ComponentProps) {
       <h1 className="text-2xl font-semibold">Jouer une partie privée</h1>
       {parties.length > 0 && (
         <section className="flex flex-col items-center gap-2">
-          <h2 className="text-lg font-semibold">Mes parties à reprendre</h2>
-          <ul className="flex flex-col gap-1">
+          <h2 className="text-lg font-semibold">Mes parties en cours</h2>
+          <ul className="flex flex-col gap-2">
             {parties.map((partie) => (
-              <li key={partie.id}>
+              <li key={partie.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <Link to={`/parties/${partie.id}`} className="text-blue-600 underline dark:text-blue-400">
-                  Reprendre ma partie en cours
-                </Link>{" "}
-                <span className="text-sm text-gray-500">
-                  ({partie.statut === "en_attente" ? "en attente d'un adversaire" : "en cours"})
-                </span>
+                  {partie.adversaire ? `Partie contre ${partie.adversaire}` : "En attente d'un adversaire"}
+                </Link>
+                <span className="text-sm text-gray-500">{libelleCadence(partie.cadence)}</span>
+                {partie.dernierCoup && (
+                  <span className="text-sm text-gray-500">
+                    dernier coup : <span className="font-mono">{partie.dernierCoup}</span>
+                  </span>
+                )}
+                {partie.aMoiDeJouer && (
+                  <span className="rounded bg-amber-100 px-2 py-0.5 text-sm font-semibold text-amber-900">À vous de jouer</span>
+                )}
+                {/* les autres cadences ont aussi une échéance (la pendule du joueur au trait) : seul le quotidien l'affiche ici */}
+                {partie.cadence.categorie === "quotidien" && partie.echeance && (
+                  <TempsPourJouer echeance={partie.echeance} />
+                )}
               </li>
             ))}
           </ul>
