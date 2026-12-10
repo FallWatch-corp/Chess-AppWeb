@@ -23,7 +23,7 @@ function brancherTempsReel(serveurHttp) {
   io.on('connection', (socket) => {
     console.log('Connexion', socket.id, socket.data.joueur?.nom ?? 'anonyme');
 
-    // Salon personnel : servira pour la présence, la déconnexion au /logout et les notifications.
+    // Salon personnel : toutes les connexions du joueur, prévenues par parties:maj (voir diffusion.js).
     if (socket.data.joueur) void socket.join(`joueur:${socket.data.joueur.id}`);
 
     // Le client demande à suivre une partie. Les salons sont perdus à chaque déconnexion :

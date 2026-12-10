@@ -11,11 +11,16 @@ import { ORDRE, calculerMateriel, type Materiel, type TypePiece } from "../piece
 import { usePartieEnDirect, type Presence } from "../hooks/usePartieEnDirect";
 import { Clavardage } from "../clavardage/Clavardage";
 import type { loader as rootLoader } from "../root";
-import { libelleCadence, type Cadence } from "../cadence";
+import { categoriesCadences, libelleCadence, type Cadence } from "../cadence";
 import { TempsPourJouer } from "../temps-pour-jouer";
+import { formaterElo } from "../classements";
+import { useSonsPartie } from "../hooks/useSonsPartie";
+import { jouerSon } from "../sons/jouer-son";
+import { BoutonSon } from "../sons/BoutonSon";
 
 type Couleur = "blanc" | "noir";
-type JoueurPartie = { nom: string; elo: number };
+// elo : celui de la catégorie de la partie (#71) ; provisoire avant 10 parties dans cette catégorie
+type JoueurPartie = { nom: string; elo: number; provisoire: boolean };
 
 type Partie = {
   id: number;
@@ -25,6 +30,7 @@ type Partie = {
   couleur: Couleur | null;
   fen: string;
   trait: Couleur;
+  createur: JoueurPartie; // connu dès la salle d'attente, avant le tirage des couleurs
   blanc: JoueurPartie | null;
   noir: JoueurPartie | null;
   coups: string[];
@@ -94,6 +100,8 @@ export default function PagePartie({ loaderData }: Route.ComponentProps) {
   // ainsi que les messages du clavardage (même socket, même salon).
   const { partie, presence, messages, envoyerMessage, connecte, dejaConnecte } = usePartieEnDirect(racine!.urlApi, loaderData.partie);
   const connexionPerdue = dejaConnecte && !connecte;
+  // Un son pour chaque nouvel événement (coup, arrivée de l'adversaire, fin), jamais au chargement.
+  useSonsPartie(partie);
 
   const revalidator = useRevalidator();
   const terminee = partie.statut === "terminee";
@@ -128,7 +136,12 @@ export default function PagePartie({ loaderData }: Route.ComponentProps) {
       <main className="container mx-auto flex flex-col items-center gap-6 p-8">
         <h1 className="text-2xl font-semibold">Partie privée</h1>
         <p className="text-gray-500">Vous êtes spectateur. La partie n'a pas encore commencé…</p>
+        <p className="text-gray-500">
+          Partie de {partie.createur.nom} ({categoriesCadences[partie.cadence.categorie]}{" "}
+          <span className="font-mono">{formaterElo(partie.createur.elo, partie.createur.provisoire)}</span>)
+        </p>
         <p className="text-gray-500">Cadence : {libelleCadence(partie.cadence)}</p>
+        <BoutonSon />
         {clavardage}
       </main>
     );
@@ -145,8 +158,13 @@ export default function PagePartie({ loaderData }: Route.ComponentProps) {
         <BoutonCopier texte={partie.code} />
       </div>
       <p className="text-gray-500">Cadence : {libelleCadence(partie.cadence)}</p>
+      <p className="text-gray-500">
+        Votre Elo {categoriesCadences[partie.cadence.categorie]} :{" "}
+        <span className="font-mono">{formaterElo(partie.createur.elo, partie.createur.provisoire)}</span>
+      </p>
       <p className="text-gray-500">En attente de votre adversaire…</p>
       <Spectateurs presence={presence} />
+      <BoutonSon />
       {clavardage}
     </main>
   );
@@ -256,6 +274,12 @@ function PartieEnCours({
 
   const erreur = fetcher.state === "idle" ? fetcher.data?.erreur : null;
 
+  // Un coup refusé par le serveur (coup illégal, plus mon tour…) : un son court, une fois par réponse.
+  // Un coup glissé sur une case interdite est aussi envoyé (voir jouer) : il passe donc par ici.
+  useEffect(() => {
+    if (fetcher.data?.erreur) jouerSon("illegal");
+  }, [fetcher.data]);
+
   return (
     <main className="container mx-auto flex flex-col items-center gap-4 p-8">
       <div role="status" className="text-amber-700 dark:text-amber-400 empty:hidden">
@@ -296,6 +320,8 @@ function PartieEnCours({
         enLigne={presence && !partie.couleur ? presence[moi] === "en_ligne" : undefined}
         echeance={enCours && !partie.couleur ? presence?.echeances[moi] : null}
         pendule={partie.pendule?.[moi]}
+        // l'alerte de temps faible n'est que pour moi : ni pour l'adversaire, ni pour un spectateur
+        alerteTempsFaible={enCours && partie.couleur !== null}
       />
       {brouillon && (
         <div role="group" aria-label="Confirmer le coup" className="flex w-full max-w-140 gap-3">
@@ -330,7 +356,10 @@ function PartieEnCours({
           {erreur}
         </p>
       )}
-      <SelecteurTheme theme={theme} onChange={setTheme} />
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <SelecteurTheme theme={theme} onChange={setTheme} />
+        <BoutonSon />
+      </div>
       {children}
     </main>
   );
@@ -348,6 +377,8 @@ function ResultatPartie({ partie, fin }: { partie: Partie; fin: Fin }) {
     { couleur: "Blancs", joueur: partie.blanc, elo: fin.eloBlanc },
     { couleur: "Noirs", joueur: partie.noir, elo: fin.eloNoir },
   ];
+  // seul le classement de la catégorie jouée change (#71) : « Blitz 1032 → 1047 »
+  const categorie = categoriesCadences[partie.cadence.categorie];
 
   return (
     <section
@@ -363,7 +394,8 @@ function ResultatPartie({ partie, fin }: { partie: Partie; fin: Fin }) {
             <span className="font-sans">
               {couleur} · {joueur?.nom ?? "?"} :
             </span>{" "}
-            {elo.avant} → {elo.apres} ({formaterVariation(elo.apres - elo.avant)})
+            <span className="font-sans">{categorie}</span> {elo.avant} → {elo.apres} (
+            {formaterVariation(elo.apres - elo.avant)})
           </li>
         ))}
       </ul>
@@ -379,6 +411,7 @@ function BandeauJoueur({
   enLigne,
   echeance,
   pendule,
+  alerteTempsFaible = false,
 }: {
   joueur: JoueurPartie | null;
   couleur: Couleur;
@@ -387,6 +420,7 @@ function BandeauJoueur({
   enLigne?: boolean;
   echeance?: number | null;
   pendule?: number;
+  alerteTempsFaible?: boolean;
 }) {
   const avant = useRef(enLigne);
   const horsLigneDepuis = useRef(0);
@@ -418,7 +452,7 @@ function BandeauJoueur({
           />
           <span className="sr-only">{couleur === "blanc" ? "Blancs :" : "Noirs :"}</span>
           <span className="font-semibold">{joueur?.nom ?? "?"}</span>
-          <span className="font-mono text-gray-500">({joueur?.elo ?? "?"})</span>
+          <span className="font-mono text-gray-500">({joueur ? formaterElo(joueur.elo, joueur.provisoire) : "?"})</span>
           {enLigne !== undefined && (
             <span role="status" className="flex items-center gap-1 text-sm text-gray-500">
               <span
@@ -434,7 +468,7 @@ function BandeauJoueur({
       </div>
       <div className="flex items-center gap-3">
         {trait === couleur && <span className="text-sm text-gray-500">au trait</span>}
-        {pendule !== undefined && <Pendule restant={pendule} tourne={trait === couleur} couleur={couleur} />}
+        {pendule !== undefined && <Pendule restant={pendule} tourne={trait === couleur} couleur={couleur} alerte={alerteTempsFaible} />}
       </div>
     </div>
   );
@@ -462,8 +496,22 @@ function CompteARebours({ echeance }: { echeance: number }) {
 // on enlève le temps écoulé depuis sa réception, mesuré avec l'horloge locale. Une horloge
 // décalée ne fausse donc rien, car seule la durée compte. Le premier rendu affiche restant tel quel,
 // le même côté serveur et navigateur : pas d'erreur d'hydratation.
-function Pendule({ restant, tourne, couleur }: { restant: number; tourne: boolean; couleur: Couleur }) {
+function Pendule({
+  restant,
+  tourne,
+  couleur,
+  alerte,
+}: {
+  restant: number;
+  tourne: boolean;
+  couleur: Couleur;
+  alerte: boolean;
+}) {
   const [ecoule, setEcoule] = useState(0);
+  // L'alerte sonne une seule fois, quand la pendule passe sous la minute pendant qu'elle tourne.
+  // Déjà sous la minute à l'arrivée sur la page (rechargement) : pas d'alerte.
+  // En 1+0, la partie commence à une minute pile : pas d'alerte non plus.
+  const auDessusDeLaMinute = useRef(restant > 60_000);
 
   // À chaque nouvel état (un coup, un retour sur la page), on repart de la nouvelle mesure.
   useEffect(() => {
@@ -475,6 +523,12 @@ function Pendule({ restant, tourne, couleur }: { restant: number; tourne: boolea
   }, [restant, tourne]);
 
   const ms = Math.max(0, restant - (tourne ? ecoule : 0));
+
+  useEffect(() => {
+    if (!alerte || !tourne || !auDessusDeLaMinute.current || ms >= 60_000) return;
+    auDessusDeLaMinute.current = false; // jamais une deuxième fois, même si l'incrément fait remonter
+    jouerSon("temps-faible");
+  }, [alerte, tourne, ms]);
   // Arrondi vers le bas : une pendule n'affiche jamais plus que ce qui reste.
   const secondes = Math.floor(ms / 1000);
   const mmss = `${Math.floor(secondes / 60)}:${String(secondes % 60).padStart(2, "0")}`;

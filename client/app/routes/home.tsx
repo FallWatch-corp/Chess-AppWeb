@@ -4,6 +4,7 @@ import type { loader as rootLoader } from "../root";
 import { appelerApi } from "../api.server";
 import { categoriesCadences, formaterCadence, libelleCadence, type Cadence } from "../cadence";
 import { TempsPourJouer } from "../temps-pour-jouer";
+import { formaterElo } from "../classements";
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "Chess-AppWeb" }];
@@ -27,7 +28,9 @@ export async function action({ request }: Route.ActionArgs) {
     if (!reponse.ok) {
       throw new Response("Le serveur ne répond pas correctement.", { status: 502 });
     }
-    const apercu: { createur: string; cadence: Cadence } = await reponse.json();
+    // l'Elo du créateur est celui de la catégorie de la partie (#71)
+    const apercu: { createur: { nom: string; elo: number; provisoire: boolean }; cadence: Cadence } =
+      await reponse.json();
     return { apercu: { code, ...apercu } };
   }
 
@@ -95,7 +98,7 @@ export default function Home({ loaderData, actionData }: Route.ComponentProps) {
             {parties.map((partie) => (
               <li key={partie.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <Link to={`/parties/${partie.id}`} className="text-blue-600 underline dark:text-blue-400">
-                  {partie.adversaire ? `contre ${partie.adversaire}` : "En attente d'un adversaire"}
+                  {partie.adversaire ? `Partie contre ${partie.adversaire}` : "En attente d'un adversaire"}
                 </Link>
                 <span className="text-sm text-gray-500">{libelleCadence(partie.cadence)}</span>
                 {partie.dernierCoup && (
@@ -106,7 +109,10 @@ export default function Home({ loaderData, actionData }: Route.ComponentProps) {
                 {partie.aMoiDeJouer && (
                   <span className="rounded bg-amber-100 px-2 py-0.5 text-sm font-semibold text-amber-900">À vous de jouer</span>
                 )}
-                {partie.echeance && <TempsPourJouer echeance={partie.echeance} />}
+                {/* les autres cadences ont aussi une échéance (la pendule du joueur au trait) : seul le quotidien l'affiche ici */}
+                {partie.cadence.categorie === "quotidien" && partie.echeance && (
+                  <TempsPourJouer echeance={partie.echeance} />
+                )}
               </li>
             ))}
           </ul>
@@ -157,7 +163,11 @@ export default function Home({ loaderData, actionData }: Route.ComponentProps) {
       {actionData?.apercu && (
         <>
           <p className="text-gray-500">
-            Partie de {actionData.apercu.createur} · {libelleCadence(actionData.apercu.cadence)}
+            Partie de {actionData.apercu.createur.nom} ({categoriesCadences[actionData.apercu.cadence.categorie]}{" "}
+            <span className="font-mono">
+              {formaterElo(actionData.apercu.createur.elo, actionData.apercu.createur.provisoire)}
+            </span>
+            ) · {libelleCadence(actionData.apercu.cadence)}
           </p>
           <Form method="post" className="flex flex-col gap-3">
             <input type="hidden" name="code" value={actionData.apercu.code} />

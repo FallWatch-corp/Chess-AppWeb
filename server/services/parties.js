@@ -7,7 +7,7 @@ const {
 } = require('../repository/parties.js');
 const { ErreurApi } = require('./erreur-api.js');
 const { trouverCadence } = require('./cadences.js');
-const { trouverJoueurParId } = require('../repository/joueurs.js');
+const { joueurDansCategorie } = require('./classements.js');
 const { penduleAuDepart } = require('./pendule.js');
 
 // On a enlevé 0, O, 1, I et L parce qu'on les confond facilement.
@@ -82,7 +82,9 @@ function apercuPartie(code) {
   if (partie.statut !== 'en_attente') {
     throw new ErreurApi(409, 'Ce code a déjà été utilisé.');
   }
-  return { createur: trouverJoueurParId(partie.createur).nom, cadence: trouverCadence(partie.cadence) };
+  const cadence = trouverCadence(partie.cadence);
+  // Elo du créateur dans la catégorie de la partie (#71), pour savoir contre qui on va jouer
+  return { createur: joueurDansCategorie(partie.createur, cadence.categorie), cadence };
 };  
 
 module.exports = {  creerPartie, rejoindrePartie, genererCode, ALPHABET, LONGUEUR_CODE, apercuPartie };

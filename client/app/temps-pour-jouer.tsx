@@ -9,7 +9,7 @@ export function TempsPourJouer({ echeance }: { echeance: string }) {
     setHeure(Date.now()); // tout de suite, sans attendre les 30 premières secondes
     const minuterie = setInterval(() => setHeure(Date.now()), 30_000);
     return () => clearInterval(minuterie);
-  }, []);
+  }, [echeance]); // une nouvelle échéance (coup de l'adversaire) se recalcule tout de suite
 
   if (heure === null) return null; // pendant le rendu serveur
 
